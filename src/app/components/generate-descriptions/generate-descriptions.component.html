@@ -5,6 +5,22 @@
 @let generatingAll = this.generatingAll();
 @let exporting = this.exporting();
 
+<ng-template #parallelProcessingSelect>
+  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="parallel-processing">
+    <mat-label>Parallel processing</mat-label>
+    <mat-select
+      [value]="parallelProcessing()"
+      (selectionChange)="parallelProcessing.set($event.value)"
+      [disabled]="generating"
+      [matTooltip]="parallelProcessingTooltip()"
+    >
+      @for (count of parallelProcessingOptions; track count) {
+        <mat-option [value]="count">{{ count }}</mat-option>
+      }
+    </mat-select>
+  </mat-form-field>
+</ng-template>
+
 @if (imageList.length == 0) {
   <p class="no-images">No images. Go back to the previous step to add some!</p>
 } @else {
@@ -12,11 +28,12 @@
 
     <batch-plan [imageCount]="imageList.length"></batch-plan>
     <div class="generate-desc-wrapper">
-      <div class="buttons-row">
+      <div class="buttons-row generation-controls">
         <button matButton="filled"
           (click)="generateAll()"
           [disabled]="generating || generatingAll"
         >Generate TEI transcriptions ({{ imageList.length }} {{ (imageList.length > 1) ? 'images' : 'image' }})</button>
+        <ng-container [ngTemplateOutlet]="parallelProcessingSelect"></ng-container>
       </div>
 
       <div class="buttons-row">
@@ -43,11 +60,12 @@
   } @else {
 
     <div class="generate-desc-wrapper">
-      <div class="buttons-row">
+      <div class="buttons-row generation-controls">
         <button matButton="filled"
           (click)="generateAll()"
           [disabled]="generating"
         >Generate all ({{ imageList.length }} {{ (imageList.length > 1) ? 'images' : 'image' }})</button>
+        <ng-container [ngTemplateOutlet]="parallelProcessingSelect"></ng-container>
       </div>
       <div class="buttons-row">
         <button matButton="outlined"
@@ -79,7 +97,7 @@
               <div class="desc-data">
                 @if (file.generating) {
                   <span class="loading-wrapper">
-                    <mat-spinner [diameter]="32"></mat-spinner><span class="spinner-label">Generating {{ (teiEncoding() && selectedTaskType === 'transcription') ? 'TEI encoding' : taskNoun.singular }}...</span>
+                    <mat-spinner [diameter]="32"></mat-spinner><span class="spinner-label">Generating {{ teiEncoding().has(file) ? 'TEI encoding' : taskNoun.singular }}...</span>
                   </span>
                 } @else if (file.descriptions.length < 1) {
                   <span class="no-desc">No {{ taskNoun.singular }} generated.</span>
@@ -144,6 +162,7 @@
                         [matTooltip]="`Translate ${taskNoun.singular}`"
                         class="translate-button"
                         [attr.aria-label]="`Translate ${taskNoun.singular}`"
+                        [disabled]="generatingAll"
                         (click)="translateDescription(file)"
                       >
                         <mat-icon>translate</mat-icon>

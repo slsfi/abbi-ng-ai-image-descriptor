@@ -22,6 +22,14 @@
   }
 }
 
+.generation-controls {
+  flex-wrap: wrap;
+
+  .parallel-processing {
+    width: 11.5rem;
+  }
+}
+
 table.main-table {
   border-collapse: collapse;
   box-shadow: none;
