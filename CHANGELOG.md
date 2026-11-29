@@ -17,6 +17,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Edit description dialog: reduce image zoom steps from 25 to 10 percentage points.
 - Edit description dialog: reset button resets both zoom and rotation.
 
+### Removed
+
+- The fixed requests-per-minute (RPM) limiter for bulk generation. The provider SDKs handle retries, and any rate-limit error they return appears in the snackbar.
+
 
 
 ## [4.7.0] – 2026-11-20

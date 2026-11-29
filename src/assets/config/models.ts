@@ -11,7 +11,6 @@ export type ModelId = 'gpt-4.1' | 'gpt-6.1-terra' | 'gpt-6.2-sol' | 'gemini-3.8-
 //              price depending on token count.
 // outputPrice = Either a flat price ($/1M tokens in model output) or a
 //               tiered price depending on token count.
-// rpm = max requests per minute the model accepts at current usage tier
 // supportedTaskTypes = array of task types the model can be used for
 // parameters = an object with model parameters:
 //     maxImageShortsidePx = (optional) max supported image short side
@@ -46,7 +45,6 @@ export const MODELS: Model[] = [
     description: 'A high-quality non-reasoning model for generating clear, accurate, and well-structured alt text.',
     inputPrice: 2.0,
     outputPrice: 8.0,
-    rpm: 5000,
     supportedTaskTypes: ['altText', 'transcription'],
     url: 'https://developers.openai.com/api/docs/models/gpt-4.1',
     parameters: {
@@ -60,7 +58,6 @@ export const MODELS: Model[] = [
     description: 'An efficient, high-quality model suitable for clear, accurate, and well-structured alt text.',
     inputPrice: { tiers: [{ upToTokens: 272000, per1M: 1.00 }, { upToTokens: null, per1M: 2.00 }] },
     outputPrice: { tiers: [{ upToTokens: 272000, per1M: 5.00 }, { upToTokens: null, per1M: 7.50 }] },
-    rpm: 5000,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://developers.openai.com/api/docs/models/gpt-6.1-terra',
     parameters: {
@@ -79,7 +76,6 @@ export const MODELS: Model[] = [
     description: 'The near-flagship model in the GPT-6 family, suitable for high-quality alt text and complex image understanding.',
     inputPrice: { tiers: [{ upToTokens: 272000, per1M: 2.00 }, { upToTokens: null, per1M: 4.00 }] },
     outputPrice: { tiers: [{ upToTokens: 272000, per1M: 10.00 }, { upToTokens: null, per1M: 15.00 }] },
-    rpm: 5000,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://developers.openai.com/api/docs/models/gpt-6.2-sol',
     parameters: {
@@ -98,7 +94,6 @@ export const MODELS: Model[] = [
     description: 'A fast and cost-efficient model that delivers near-flagship level transcription quality, including for handwritten text.',
     inputPrice: 0.75,
     outputPrice: 3.75,
-    rpm: 1000,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-3.8-flash',
     parameters: {
@@ -117,7 +112,6 @@ export const MODELS: Model[] = [
     description: 'Google\'s previous generation flagship model excelling at transcription tasks, including handwritten text.',
     inputPrice: { tiers: [{ upToTokens: 200000, per1M: 2.00 }, { upToTokens: null, per1M: 4.00 }] },
     outputPrice: { tiers: [{ upToTokens: 200000, per1M: 12.00 }, { upToTokens: null, per1M: 18.00 }] },
-    rpm: 25,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-3.1-pro-preview',
     parameters: {
@@ -135,7 +129,6 @@ export const MODELS: Model[] = [
     description: 'A fast, cost-efficient Gemini 4 model with strong image understanding, suitable for alt text and transcription.',
     inputPrice: 1.50,
     outputPrice: 7.50,
-    rpm: 1000,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-hydrogen',
     parameters: {
@@ -154,7 +147,6 @@ export const MODELS: Model[] = [
     description: 'A fast, frontier-level Gemini 4 model with strong image understanding, suitable for alt text and transcription.',
     inputPrice: 3.00,
     outputPrice: 15.00,
-    rpm: 1000,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-neon',
     parameters: {
@@ -173,7 +165,6 @@ export const MODELS: Model[] = [
   description: 'A flagship-level model for the most accurate transcription tasks, excelling at handwritten text, and the best choice when transcription quality is critical.',
     inputPrice: 2.00,
     outputPrice: 10.00,
-    rpm: 1000,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-argon',
     parameters: {
@@ -192,7 +183,6 @@ export const MODELS: Model[] = [
   description: 'A flagship-level model that performs as well as or better than Gemini 4 Argon. It is slower and uses more thinking tokens than Argon.',
     inputPrice: 2.00,
     outputPrice: 10.00,
-    rpm: 1000,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-carbon',
     parameters: {

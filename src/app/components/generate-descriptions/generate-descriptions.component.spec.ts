@@ -311,7 +311,7 @@ describe('GenerateDescriptionsComponent', () => {
     expect(row(first).querySelectorAll('td')[2].textContent).toContain('Regenerate');
   });
 
-  it('publishes a failed row flag transition once even when cleanup clears the same flag again', async () => {
+  it('shows the provider rate-limit error and clears the row flag once', async () => {
     const first = image();
     const second = image();
     await showImages(first, second);
@@ -324,7 +324,7 @@ describe('GenerateDescriptionsComponent', () => {
     await fixture.whenStable();
     expect(row(first).querySelector('mat-spinner')).not.toBeNull();
 
-    result.resolve({ text: '', error: { code: 400, message: 'Provider error' } });
+    result.resolve({ text: '', error: { code: 429, message: 'Rate limit exceeded.' } });
     await generating;
     await fixture.whenStable();
     expect(states).toEqual([[false, false], [true, false], [false, false]]);
@@ -335,6 +335,7 @@ describe('GenerateDescriptionsComponent', () => {
     expect(component.generating()).toBe(false);
     expect(buttonWithText('Generate all').disabled).toBe(false);
     expect(snackBar.open).toHaveBeenCalledTimes(2);
+    expect(snackBar.open.mock.lastCall?.[0]).toContain('Rate limit exceeded.');
     snackDismissals[1].next();
     snackDismissals[1].complete();
     expect(snackBar.open).toHaveBeenCalledTimes(2);
@@ -364,31 +365,6 @@ describe('GenerateDescriptionsComponent', () => {
     expect(second.descriptions).toEqual([]);
     expect(first.generating).toBe(false);
     expect(second.generating).toBe(false);
-  });
-
-  it('stops during a rate-limit delay before starting the next request', async () => {
-    const first = image();
-    const second = image();
-    await showImages(first, second);
-    const delay = deferred<number>();
-    const enforceRpm = vi.spyOn(component as any, 'enforceRpm')
-      .mockResolvedValueOnce(1)
-      .mockReturnValueOnce(delay.promise);
-    ai.describeImage.mockResolvedValueOnce({ text: 'First result' });
-
-    const generating = component.generateAll();
-    await vi.waitFor(() => expect(enforceRpm).toHaveBeenCalledTimes(2));
-    expect(ai.describeImage).toHaveBeenCalledTimes(1);
-    snackActions[0].next();
-    delay.resolve(2);
-    await generating;
-    await fixture.whenStable();
-
-    expect(component.generating()).toBe(false);
-    expect(ai.describeImage).toHaveBeenCalledTimes(1);
-    expectText(first, 'First result', 12);
-    expect(second.descriptions).toEqual([]);
-    expect(buttonWithText('Generate all').disabled).toBe(false);
   });
 
   it('renders an async translation as the selected description with navigation actions and length', async () => {

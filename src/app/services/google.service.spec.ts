@@ -12,7 +12,6 @@ function createSettings(overrides: Partial<RequestSettings> = {}): RequestSettin
       id: 'gemini-3.1-pro-preview',
       inputPrice: 0,
       outputPrice: 0,
-      rpm: 1,
       supportedTaskTypes: ['altText'],
       url: 'https://example.com',
       parameters: {},

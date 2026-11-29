@@ -216,17 +216,10 @@ export class GenerateDescriptionsComponent implements OnInit {
     const settings: RequestSettings = this.settings.getSettings();
     const promptTemplate = this.constructPromptTemplate();
     let counter = 0;
-    let lastRequestAt: number | null = null;
 
     for (const imageObj of this.imageListService.imageList) {
       if (!this.generating()) {
         // Generation has been stopped by user
-        break;
-      }
-
-      // Throttle (only when rpm < 100)
-      lastRequestAt = await this.enforceRpm(settings.model?.rpm, lastRequestAt);
-      if (!this.generating()) {
         break;
       }
 
@@ -374,7 +367,6 @@ export class GenerateDescriptionsComponent implements OnInit {
    *   the Files API.
    *
    * Additional responsibilities handled here:
-   * - Enforcing per-model rate limits (RPM)
    * - Progress feedback via a snackbar with a Stop action
    * - Graceful early termination when generation is cancelled
    *
@@ -398,7 +390,6 @@ export class GenerateDescriptionsComponent implements OnInit {
     this.setGlobalGenerating(true);
     
     let counter = 0;
-    let lastRequestAt: number | null = null;
     const settings: RequestSettings = this.settings.getSettings();
     const useFilesApi = !!settings.model?.supportsFilesApi;
 
@@ -422,12 +413,6 @@ export class GenerateDescriptionsComponent implements OnInit {
         for (const teiEncodingPass of [false, true]) {
           if (!this.generating()) {
             // Generation has been stopped by user
-            break loopImages;
-          }
-
-          // Throttle (only when rpm < 100)
-          lastRequestAt = await this.enforceRpm(settings.model?.rpm, lastRequestAt);
-          if (!this.generating()) {
             break loopImages;
           }
 
@@ -511,8 +496,6 @@ export class GenerateDescriptionsComponent implements OnInit {
     const batchSize = settings.batchSize || 10;
     const batches = this.chunkArray(images, batchSize);
 
-    let lastRequestAt: number | null = null;
-
     // Create batch results with pending status
     for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
       const batch = batches[batchIndex];
@@ -538,12 +521,6 @@ export class GenerateDescriptionsComponent implements OnInit {
 
     // Process each batch
     for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
-      if (!this.generating()) {
-        break;
-      }
-
-      // Throttle per REQUEST (per batch)
-      lastRequestAt = await this.enforceRpm(settings.model?.rpm, lastRequestAt);
       if (!this.generating()) {
         break;
       }
@@ -1078,27 +1055,6 @@ export class GenerateDescriptionsComponent implements OnInit {
         this.closeProgressSnack();
       }
     });
-  }
-
-  private sleep(ms: number): Promise<void> {
-    return new Promise(resolve => setTimeout(resolve, ms));
-  }
-
-  private async enforceRpm(rpm: number | undefined, lastAt: number | null): Promise<number> {
-    // only throttle low-RPM models
-    if (!rpm || rpm >= 100) {
-      return Date.now();
-    }
-    const minIntervalMs = Math.ceil(60000 / rpm);
-
-    const now = Date.now();
-    const elapsed = lastAt === null ? Infinity : (now - lastAt);
-    const waitMs = Math.max(0, minIntervalMs - elapsed);
-
-    if (waitMs > 0) {
-      await this.sleep(waitMs);
-    }
-    return Date.now();
   }
 
   private getTeiEncodePromptTemplate(): string {
