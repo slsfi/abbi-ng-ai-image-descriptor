@@ -9,7 +9,6 @@ import type { ReasoningEffort } from 'openai/resources/shared';
 //              price depending on token count.
 // outputPrice = Either a flat price ($/1M tokens in model output) or a
 //               tiered price depending on token count.
-// rpm = max requests per minute the model accepts at current usage tier
 // supportedTaskTypes = array of task types the model can be used for
 // url = URL to details about the model
 // description = short description of the model
@@ -41,7 +40,6 @@ export interface Model {
   id: ModelId;
   inputPrice: PricePerMTokens;
   outputPrice: PricePerMTokens;
-  rpm: number;
   supportedTaskTypes: TaskTypeId[];
   url: string;
   description?: string;
