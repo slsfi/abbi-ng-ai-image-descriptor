@@ -31,17 +31,16 @@ describe('SettingsFormComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('shows the default-on character setting for every task and retains its value when switching tasks', async () => {
+  it('shows the default-on fraction setting for every task and retains its value when switching tasks', async () => {
     const findToggle = () => fixture.debugElement.queryAll(By.css('mat-slide-toggle'))
-      .find(toggle => toggle.nativeElement.textContent.trim() === 'Normalise characters')!;
+      .find(toggle => toggle.nativeElement.textContent.trim() === 'Replace likely fractions')!;
     const findSwitch = () => findToggle().nativeElement.querySelector('button[role="switch"]') as HTMLButtonElement;
 
     expect(findSwitch().getAttribute('aria-checked')).toBe('true');
-    expect(findToggle().injector.get(MatTooltip).message).toContain('soft hyphens');
-    expect(findToggle().injector.get(MatTooltip).message).toContain('fractions and spacing');
+    expect(findToggle().injector.get(MatTooltip).message).toContain('likely dates');
     findSwitch().click();
     await fixture.whenStable();
-    expect(settings.getSettings().normaliseCharacters).toBe(false);
+    expect(settings.getSettings().replaceLikelyFractions).toBe(false);
 
     for (const taskType of ['transcription', 'transcriptionBatchTei'] as const) {
       settings.updateSelectedTaskType(taskType);
@@ -53,7 +52,7 @@ describe('SettingsFormComponent', () => {
 
     findSwitch().click();
     await fixture.whenStable();
-    expect(settings.getSettings().normaliseCharacters).toBe(true);
+    expect(settings.getSettings().replaceLikelyFractions).toBe(true);
     expect(findSwitch().getAttribute('aria-checked')).toBe('true');
   });
 
@@ -74,7 +73,7 @@ describe('SettingsFormComponent', () => {
     findSwitch()!.click();
     await fixture.whenStable();
     expect(settings.getSettings().repairParagraphBreaksAcrossPages).toBe(false);
-    expect(settings.normaliseCharacters()).toBe(true);
+    expect(settings.replaceLikelyFractions()).toBe(true);
 
     settings.updateTeiEncode(false);
     await fixture.whenStable();

@@ -248,24 +248,23 @@ describe('GenerateDescriptionsComponent', () => {
     expect(component.matTableDataSource.data).toEqual([first, second]);
   });
 
-  it.each([true, false])('retains the character setting %s for plain transcription and exports after the UI changes', async normalise => {
+  it.each([true, false])('uses the starting fraction setting (%s) for plain transcription and export', async replaceFractions => {
     const target = image();
     await showImages(target);
     settings.updateSelectedTaskType('transcription');
-    settings.updateNormaliseCharacters(normalise);
+    settings.replaceLikelyFractions.set(replaceFractions);
     await fixture.whenStable();
     const result = deferred<AiResult>();
     ai.describeImage.mockReturnValueOnce(result.promise);
 
     const generating = component.generate(target);
     await vi.waitFor(() => expect(ai.describeImage).toHaveBeenCalledOnce());
-    settings.updateNormaliseCharacters(!normalise);
+    settings.replaceLikelyFractions.set(!replaceFractions);
     result.resolve({ text: `"It's" — 1/2 unit` });
     await generating;
     await fixture.whenStable();
 
-    const expected = normalise ? '”It’s” – ½ unit' : `"It's" — 1/2 unit`;
-    expect(target.descriptions[0].normaliseCharacters).toBe(normalise);
+    const expected = replaceFractions ? '”It’s” – ½ unit' : '”It’s” – 1/2 unit';
     expectText(target, expected, expected.length);
 
     const exports = TestBed.inject(ExportService);
@@ -757,17 +756,17 @@ describe('GenerateDescriptionsComponent', () => {
     expect(imageList.imageList[0]).toBe(target);
   });
 
-  it.each([true, false].flatMap(normalise => [true, false].flatMap(repair => [true, false].map(allImages => ({
-    normalise, repair, allImages
-  })))))('uses character setting $normalise and paragraph repair $repair for per-image TEI (all images: $allImages)', async ({ normalise, repair, allImages }) => {
+  it.each([true, false].flatMap(replaceFractions => [true, false].flatMap(repair => [true, false].map(allImages => ({
+    replaceFractions, repair, allImages
+  })))))('uses fraction setting $replaceFractions and paragraph repair $repair for per-image TEI (all images: $allImages)', async ({ replaceFractions, repair, allImages }) => {
     const target = image();
     await showImages(target);
     await enableTei();
-    settings.updateNormaliseCharacters(normalise);
+    settings.replaceLikelyFractions.set(replaceFractions);
     settings.updateRepairParagraphBreaksAcrossPages(repair);
     ai.describeImagesFilesApi
       .mockResolvedValueOnce({ text: 'Transcribed text' })
-      .mockResolvedValueOnce({ text: `<body><p>He said "don't" and continued</p>\n<pb n="2"/>\n<p rend="noIndent">on the next page</p></body>` });
+      .mockResolvedValueOnce({ text: `<body><p>He said "don't" and continued</p>\n<pb n="2"/>\n<p rend="noIndent">on the next 1/2 page</p></body>` });
 
     if (allImages) {
       await component.generateAll();
@@ -776,12 +775,11 @@ describe('GenerateDescriptionsComponent', () => {
     }
     await fixture.whenStable();
 
-    const quotation = normalise ? '”don’t”' : `"don't"`;
+    const fraction = replaceFractions ? '½' : '1/2';
     const expected = repair
-      ? `<p>He said ${quotation} and continued\n<pb n="2"/><lb break="line"/>on the next page</p>`
-      : `<p>He said ${quotation} and continued</p>\n<pb n="2"/>\n<p rend="noIndent">on the next page</p>`;
+      ? `<p>He said ”don’t” and continued\n<pb n="2"/><lb break="line"/>on the next ${fraction} page</p>`
+      : `<p>He said ”don’t” and continued</p>\n<pb n="2"/>\n<p rend="noIndent">on the next ${fraction} page</p>`;
     expect(target.descriptions[0].description).toBe(expected);
-    expect(target.descriptions[0].normaliseCharacters).toBe(normalise);
     expect(row(target).querySelector('code')!.textContent).toBe(expected);
   });
 
@@ -1057,38 +1055,38 @@ describe('GenerateDescriptionsComponent', () => {
     expect(regenerateButton(0).getAttribute('aria-disabled')).not.toBe('true');
   });
 
-  it.each([true, false].flatMap(normalise => [true, false].map(repair => ({ normalise, repair }))))(
-    'uses character setting $normalise and paragraph repair $repair for batches and updated settings for regeneration', async ({ normalise, repair }) => {
+  it.each([true, false].flatMap(replaceFractions => [true, false].map(repair => ({ replaceFractions, repair }))))(
+    'uses fraction setting $replaceFractions and paragraph repair $repair for batches and updated settings for regeneration', async ({ replaceFractions, repair }) => {
       await showCompletedBatches(1);
-      settings.updateNormaliseCharacters(normalise);
+      settings.replaceLikelyFractions.set(replaceFractions);
       settings.updateRepairParagraphBreaksAcrossPages(repair);
       ai.describeImagesFilesApi.mockResolvedValue({
-        text: `<body><p>He said "don't" and continued</p>\n<pb n="2"/>\n<p rend="noIndent">on the next page</p></body>`
+        text: `<body><p>He said "don't" and continued</p>\n<pb n="2"/>\n<p rend="noIndent">on the next 1/2 page</p></body>`
       });
-      const expected = (normalise: boolean, repair: boolean) => {
-        const quotation = normalise ? '”don’t”' : `"don't"`;
+      const expected = (replaceFractions: boolean, repair: boolean) => {
+        const fraction = replaceFractions ? '½' : '1/2';
         return repair
-          ? `<p>He said ${quotation} and continued\n<pb n="2"/><lb break="line"/>on the next page</p>`
-          : `<p>He said ${quotation} and continued</p>\n<pb n="2"/>\n<p rend="noIndent">on the next page</p>`;
+          ? `<p>He said ”don’t” and continued\n<pb n="2"/><lb break="line"/>on the next ${fraction} page</p>`
+          : `<p>He said ”don’t” and continued</p>\n<pb n="2"/>\n<p rend="noIndent">on the next ${fraction} page</p>`;
       };
 
       await component.generateAll();
       await fixture.whenStable();
       const batch = component.batchResults.results()[0];
-      expect(batch.teiBody).toBe(expected(normalise, repair));
+      expect(batch.teiBody).toBe(expected(replaceFractions, repair));
 
-      settings.updateNormaliseCharacters(!normalise);
+      settings.replaceLikelyFractions.set(!replaceFractions);
       settings.updateRepairParagraphBreaksAcrossPages(!repair);
       await component.transcribeAndTeiEncodeBatch(batch);
       await fixture.whenStable();
-      expect(component.batchResults.results()[0].teiBody).toBe(expected(!normalise, !repair));
+      expect(component.batchResults.results()[0].teiBody).toBe(expected(!replaceFractions, !repair));
 
       const download = vi.spyOn(TestBed.inject(ExportService) as any, 'initiateDownload').mockImplementation(() => {});
       TestBed.inject(ExportService).generateXMLFromSingleBatch(component.batchResults.results()[0]);
       const blob = download.mock.calls[0][0] as Blob;
       const xml = new DOMParser().parseFromString(await blob.text(), 'application/xml');
       expect(xml.querySelector('parsererror')).toBeNull();
-      expect(xml.querySelector('body')!.textContent).toContain(!normalise ? '”don’t”' : `"don't"`);
+      expect(xml.querySelector('body')!.textContent).toContain('”don’t”');
     }
   );
 

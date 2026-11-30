@@ -168,10 +168,34 @@
 
     <div class="form-field-wrapper">
       <mat-slide-toggle
-            [checked]="settings.normaliseCharacters()"
-            (change)="setNormaliseCharacters($event)"
-            matTooltip="When enabled, standardises quotation marks, apostrophes, dashes, fractions and spacing according to Swedish typographic conventions, inserts nonbreaking spaces in selected expressions, and removes soft hyphens. Changing this setting does not modify existing results."
-      >Normalise characters</mat-slide-toggle>
+            [checked]="settings.normaliseHyphensToEnDashes()"
+            (change)="settings.normaliseHyphensToEnDashes.set($event.checked)"
+            matTooltip="Converts a hyphen to an en dash when it sits between spaces or between a space and a line break."
+      >Replace spaced hyphens with en dashes</mat-slide-toggle>
+    </div>
+
+    <div class="form-field-wrapper">
+      <mat-slide-toggle
+            [checked]="settings.normaliseEmDashesToEnDashes()"
+            (change)="settings.normaliseEmDashesToEnDashes.set($event.checked)"
+            matTooltip="Replaces em dashes (—) with en dashes (–)."
+      >Replace em dashes with en dashes</mat-slide-toggle>
+    </div>
+
+    <div class="form-field-wrapper">
+      <mat-slide-toggle
+            [checked]="settings.replaceLikelyFractions()"
+            (change)="settings.replaceLikelyFractions.set($event.checked)"
+            matTooltip="Replaces common fractions such as 1/2 with single characters such as ½ and skips likely dates such as 1/2 1900."
+      >Replace likely fractions</mat-slide-toggle>
+    </div>
+
+    <div class="form-field-wrapper">
+      <mat-slide-toggle
+            [checked]="settings.insertSwedishNoBreakSpaces()"
+            (change)="settings.insertSwedishNoBreakSpaces.set($event.checked)"
+            matTooltip="Inserts no-break spaces in spaced ellipses (. . .) and the Swedish abbreviations like o. s. v."
+      >Insert Swedish no-break spaces</mat-slide-toggle>
     </div>
 
     @if (selectedTaskTypeValue === 'transcriptionBatchTei' || (selectedTaskTypeValue === 'transcription' && settings.teiEncode())) {

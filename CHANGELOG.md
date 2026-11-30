@@ -19,6 +19,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Edit description dialog: reduce image zoom steps from 25 to 10 percentage points.
 - Edit description dialog: reset button resets both zoom and rotation.
 - Update `nginx` to 1.30.8.
+- Replace the general character normalisation switch with four default-on options for converting spaced hyphens and em dashes to en dashes, replacing likely fractions, and inserting Swedish no-break spaces. The spacing option covers spaced ellipses and the abbreviations `o. s. v.` and `t. o. m.`.
+- Always normalise quotation marks and apostrophes, remove soft hyphens, and convert incoming no-break spaces to ordinary spaces before applying the optional spacing rules.
+
+### Fixed
+
+- Keep `&`, `<`, and `>` literal in plain text. Escape them in TEI XML text and attribute values, including when exporting plain transcriptions as XML. Preserve TEI markup and existing entity references.
 
 ### Removed
 

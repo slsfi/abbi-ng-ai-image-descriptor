@@ -910,8 +910,7 @@ export class GenerateDescriptionsComponent implements OnInit {
       inputTokens: usage?.inputTokens ?? 0,
       outputTokens: usage?.outputTokens ?? 0,
       cost,
-      teiEncoded,
-      normaliseCharacters: settings.normaliseCharacters
+      teiEncoded
     };
   }
 
