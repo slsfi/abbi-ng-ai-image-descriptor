@@ -8,34 +8,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+
+
+## [4.8.0] – 2026-11-30
+
 ### Added
 
-- Edit description dialog: a button for rotating the image preview 90° clockwise on each click.
-- A parallel processing slider for bulk generation. The slider adapts to the number of images or TEI batches available and defaults to 1.
-- A reset button for the session API cost estimate. The button is disabled at zero, and its tooltip remains available.
-- A postprocessing setting, enabled by default, that adds or replaces `xml:id` on footnotes and endnotes in per-image and batched TEI transcription. Note numbering starts at 1 for each image or batch. IDs use `ftn1` for the first note in a single image or batch, and include the 1-based image or batch position when there are several (for example, `ftn2-1`).
-- A postprocessing setting, enabled by default, that wraps a `<del>` followed by an `<add>` in `<subst>` for per-image and batched TEI transcription. The two elements must be adjacent or separated by one ordinary space, which is removed when wrapping.
-- New screenshots of the app to README.md.
+- Edit description dialog: a button for rotating the image preview 90° clockwise on each click. ([9ad14c9](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/9ad14c9d474b78651e01540460e187f625a7cc2a), [9b65d07](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/9b65d07bae2dd5070eccc043777d4bbb4df65b91))
+- A parallel processing slider for bulk generation. The slider adapts to the number of images or TEI batches available and defaults to 1. ([ded0e25](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/ded0e25ad5595f49f99a029ed2a623c842acea80))
+- A reset button for the session API cost estimate. The button is disabled at zero, and its tooltip remains available. ([8b3191c](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/8b3191ce69ffc3ba89ff4058cddf4cc0722075e0))
+- A postprocessing setting, enabled by default, that adds or replaces `xml:id` on footnotes and endnotes in per-image and batched TEI transcription. Note numbering starts at 1 for each image or batch. IDs use `ftn1` for the first note in a single image or batch, and include the 1-based image or batch position when there are several (for example, `ftn2-1`). ([bf2d915](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/bf2d915d4dc49781bd7b9c80cc1f0e220181ba8e))
+- A postprocessing setting, enabled by default, that wraps a `<del>` followed by an `<add>` in `<subst>` for per-image and batched TEI transcription. The two elements must be adjacent or separated by one ordinary space, which is removed when wrapping. ([c1ba50a](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/c1ba50a7c8a85d74f65c5e02d615939569ff04cf))
+- New screenshots of the app to README.md. ([96efe10](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/96efe10dded879c4e87caf3ccf959304de329aff))
 
 ### Changed
 
-- Edit description dialog: reduce image zoom steps from 25 to 10 percentage points.
-- Edit description dialog: reset button resets both zoom and rotation.
-- Update `nginx` to 1.30.8.
-- Replace the general character normalisation switch with four default-on options for converting spaced hyphens and em dashes to en dashes, replacing likely fractions, and inserting Swedish no-break spaces. The spacing option covers spaced ellipses and the abbreviations `o. s. v.` and `t. o. m.`.
-- Always normalise quotation marks and apostrophes, remove soft hyphens, and convert incoming no-break spaces to ordinary spaces before applying the optional spacing rules.
-- Update Gemini 4 Carbon and Argon pricing.
-- Deps: update `docx` to 9.16.2.
-- Deps: update `openai` to 7.65.0.
-- Deps (dev): update `vitest` to 5.1.2.
+- Edit description dialog: reduce image zoom steps from 25 to 10 percentage points. ([baecdab](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/baecdabe3e3340de63df3a1497ee0ee234477515))
+- Edit description dialog: reset button resets both zoom and rotation. ([cc16326](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/cc16326f934b6993e9f70865d56bdffba38c1d40))
+- Replace the general character normalisation switch with four default-on options for converting spaced hyphens and em dashes to en dashes, replacing likely fractions, and inserting Swedish no-break spaces. The spacing option covers spaced ellipses and the abbreviations `o. s. v.` and `t. o. m.`. ([0bb4375](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/0bb4375b92f63fb199241a44d4db08ba3bfd6f00))
+- Always normalise quotation marks and apostrophes, remove soft hyphens, and convert incoming no-break spaces to ordinary spaces before applying the optional spacing rules. ([0bb4375](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/0bb4375b92f63fb199241a44d4db08ba3bfd6f00))
+- Update Gemini 4 Carbon and Argon pricing. ([16e0a47](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/16e0a47916b8b1d2a239ac836bacf29f5d338fa4))
+- Update `nginx` to 1.30.8. ([5bdffbe](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/5bdffbe4984fb990e696cd038dd3d4cf825df7a0))
+- Deps: update `docx` to 9.16.2. ([f20f27c](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/f20f27c9de309d63ac7804e112c5dfbd14a13adf))
+- Deps: update `openai` to 7.65.0. ([cceb25f](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/cceb25f00e7f4e4693ffd320297896a21c58f258))
+- Deps (dev): update `vitest` to 5.1.2. ([1980aa8](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/1980aa8e952ff1ed7117d9da6aae5a9ae1db7b25))
 
 ### Fixed
 
-- Keep `&`, `<`, and `>` literal in plain text. Escape them in TEI XML text and attribute values, including when exporting plain transcriptions as XML. Preserve TEI markup and existing entity references.
+- Keep `&`, `<`, and `>` literal in plain text. Escape them in TEI XML text and attribute values, including when exporting plain transcriptions as XML. Preserve TEI markup and existing entity references. ([0bb4375](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/0bb4375b92f63fb199241a44d4db08ba3bfd6f00))
 
 ### Removed
 
-- The fixed requests-per-minute (RPM) limiter for bulk generation. The provider SDKs handle retries, and any rate-limit error they return appears in the snackbar.
+- The fixed requests-per-minute (RPM) limiter for bulk generation. The provider SDKs handle retries, and any rate-limit error they return appears in the snackbar. ([78c3893](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/78c3893960bbe78163d3eb378161c90157401241))
 
 
 
@@ -739,7 +743,8 @@ Initial release.
 
 
 
-[unreleased]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.7.0...HEAD
+[unreleased]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.8.0...HEAD
+[4.8.0]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.7.0...4.8.0
 [4.7.0]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.6.0...4.7.0
 [4.6.0]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.5.0...4.6.0
 [4.5.0]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.4.0...4.5.0
