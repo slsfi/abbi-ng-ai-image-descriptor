@@ -163,8 +163,8 @@ export const MODELS: Model[] = [
     name: 'Gemini 4 Argon',
     id: 'gemini-4-argon',
   description: 'A flagship-level model for the most accurate transcription tasks, excelling at handwritten text, and the best choice when transcription quality is critical.',
-    inputPrice: 2.00,
-    outputPrice: 10.00,
+    inputPrice: 4.00,
+    outputPrice: 20.00,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-argon',
     parameters: {
@@ -181,8 +181,8 @@ export const MODELS: Model[] = [
     name: 'Gemini 4 Carbon',
     id: 'gemini-4-carbon',
   description: 'A flagship-level model that performs as well as or better than Gemini 4 Argon. It is slower and uses more thinking tokens than Argon.',
-    inputPrice: 2.00,
-    outputPrice: 10.00,
+    inputPrice: 4.00,
+    outputPrice: 20.00,
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-carbon',
     parameters: {
