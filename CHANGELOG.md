@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Always normalise quotation marks and apostrophes, remove soft hyphens, and convert incoming no-break spaces to ordinary spaces before applying the optional spacing rules.
 - Update Gemini 4 Carbon and Argon pricing.
 - Deps: update `docx` to 9.16.2.
+- Deps: update `openai` to 7.65.0.
 - Deps (dev): update `vitest` to 5.1.2.
 
 ### Fixed
