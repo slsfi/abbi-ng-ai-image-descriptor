@@ -35,26 +35,115 @@ describe('ExportService', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it.each([false, true])('makes character substitutions optional while retaining basic cleanup (TEI: %s)', teiEncoded => {
-    const input = `  "It's" ´ - — soft\u00ADhyphen 1/2 unit . . . o. s. v. & text\r\nhyphen¬\r\nated  `;
+  it.each([false, true])('normalises characters with all typography switches off (TEI: %s)', teiEncoded => {
+    const input = `  "It's"\u00A0´ - — soft\u00ADhyphen 1/2 unit . . . o. s. v. & text\r\nhyphen¬\r\nated  `;
+    const ampersand = teiEncoded ? '&amp;' : '&';
 
     expect(service.normaliseCharacters(input, teiEncoded)).toBe(
-      '”It’s” ’ – – softhyphen ½ unit .\u00A0.\u00A0. o.\u00A0s.\u00A0v. &amp; text\nhyphen-\nated'
+      `”It’s” ’ – – softhyphen ½ unit .\u00A0.\u00A0. o.\u00A0s.\u00A0v. ${ampersand} text\nhyphen-\nated`
     );
-    expect(service.normaliseCharacters(input, teiEncoded, { normaliseCharacters: false })).toBe(
-      `"It's" ´ - — soft\u00ADhyphen 1/2 unit . . . o. s. v. &amp; text\nhyphen-\nated`
+    expect(service.normaliseCharacters(input, teiEncoded, {
+      normaliseHyphensToEnDashes: false,
+      normaliseEmDashesToEnDashes: false,
+      replaceLikelyFractions: false,
+      insertSwedishNoBreakSpaces: false
+    })).toBe(`”It’s” ’ - — softhyphen 1/2 unit . . . o. s. v. ${ampersand} text\nhyphen-\nated`);
+  });
+
+  it('escapes ampersands and angle brackets in TEI text and attributes', () => {
+    const input = '<p rend="A&B < C > D">A&B < 2 > 0 &amp; &lt; &gt; &#38; &#x26;<!-- <&> --><![CDATA[<&>]]><?test <&>?></p>';
+
+    expect(service.normaliseCharacters(input, true)).toBe(
+      '<p rend="A&amp;B &lt; C &gt; D">A&amp;B &lt; 2 &gt; 0 &amp; &lt; &gt; &#38; &#x26;<!-- <&> --><![CDATA[<&>]]><?test <&>?></p>'
     );
+  });
+
+  it.each([
+    ['normaliseHyphensToEnDashes', 'A - B — C', 'A - B – C'],
+    ['normaliseEmDashesToEnDashes', 'A - B — C', 'A – B — C'],
+    ['replaceLikelyFractions', 'A - B 1/2 cup', 'A – B 1/2 cup'],
+    ['insertSwedishNoBreakSpaces', 'A - B . . . o. s. v.', 'A – B . . . o. s. v.']
+  ] as const)('can disable %s independently', (setting, input, expected) => {
+    expect(service.normaliseCharacters(input, false, { [setting]: false })).toBe(expected);
   });
 
   it('keeps correcting not signs at line endings with all optional postprocessing disabled', () => {
     const input = '<body><p>hyphen¬\r\n<lb/>ated word; a ¬ b</p></body>';
 
     expect(service.normaliseCharacters(input, true, {
-      normaliseCharacters: false,
+      normaliseHyphensToEnDashes: false,
+      normaliseEmDashesToEnDashes: false,
+      replaceLikelyFractions: false,
+      insertSwedishNoBreakSpaces: false,
       repairParagraphBreaksAcrossPages: false,
       encodeLineBreakTypes: false,
-      stripShortPlainItalicHiTags: false
+      stripShortPlainItalicHiTags: false,
+      addNoteIds: false,
+      wrapDelAddInSubst: false
     })).toBe('<p>hyphen-\n<lb/>ated word; a ¬ b</p>');
+  });
+
+  it('assigns IDs by default in order to footnotes and endnotes while preserving their other attributes', () => {
+    const comment = '<!-- Example:<note place="foot"/> -->';
+    const cdata = '<![CDATA[<note place="end"/>]]>';
+    const instruction = '<?example tag:<note place="foot"/> ?>';
+    const input = '<p>' + comment + cdata + instruction +
+      '<note place="margin" xml:id="margin">Marginal note</note>' +
+      '<note data-place="foot" rend="place=\'end\'">Unplaced note</note>' +
+      '<note n="*" xml:id="old"\n place = \'foot\' rend="a > b; xml:id=\'example\'">Footnote</note>' +
+      '<note place="end" n="iv" id="local"/></p>';
+
+    const output = service.normaliseCharacters(input, true, {}, 2);
+    expect(output).toBe('<p>' + comment + cdata + instruction +
+      '<note place="margin" xml:id="margin">Marginal note</note>' +
+      '<note data-place="foot" rend="place=\'end\'">Unplaced note</note>' +
+      '<note xml:id="ftn2-1" n="*"\nplace = \'foot\' rend="a &gt; b; xml:id=\'example\'">Footnote</note>' +
+      '<note xml:id="ftn2-2" place="end" n="iv" id="local"/></p>');
+  });
+
+  it('preserves existing note IDs when disabled and skips assigning them in plain text', () => {
+    const input = '<p><note place="foot" xml:id="original">Footnote</note><note place="end">Endnote</note></p>';
+
+    expect(service.normaliseCharacters(input, true, { addNoteIds: false })).toBe(input);
+    expect(service.normaliseCharacters(input, false, { addNoteIds: true }))
+      .toBe(service.normaliseCharacters(input, false));
+  });
+
+  it.each(['', ' '])('wraps a deletion followed by an addition by default with separator "%s"', separator => {
+    const input = '<p>Han skulle <del>köpa</del>' + separator + '<add>handla</add> ärtor.</p>';
+
+    expect(service.normaliseCharacters(input, true)).toBe(
+      '<p>Han skulle <subst><del>köpa</del><add>handla</add></subst> ärtor.</p>'
+    );
+    expect(service.normaliseCharacters(input, true, { wrapDelAddInSubst: false })).toBe(input);
+    expect(service.normaliseCharacters(input, false)).toBe(input);
+  });
+
+  it('wraps complete pairs with attributes and nested elements, including back-to-back pairs', () => {
+    const input = '<p><del rend="a > b">Outer <del>old</del><add>new</add></del> <add><hi>New</hi></add>' +
+      '<del>Second</del><add>Pair</add></p>';
+
+    expect(service.normaliseCharacters(input, true)).toBe(
+      '<p><subst><del rend="a &gt; b">Outer <subst><del>old</del><add>new</add></subst></del>' +
+      '<add><hi>New</hi></add></subst><subst><del>Second</del><add>Pair</add></subst></p>'
+    );
+  });
+
+  it.each(['  ', '\t', '\n', '\r', '\u00A0', '\u00AD', '&#32;', ' and ', '<lb/>', '<!-- comment -->'])(
+    'leaves a pair unwrapped with separator "%s"', separator => {
+      const input = '<p><del>old</del>' + separator + '<add>new</add></p>';
+
+      expect(service.normaliseCharacters(input, true))
+        .toBe(service.normaliseCharacters(input, true, { wrapDelAddInSubst: false }));
+    }
+  );
+
+  it('skips reversed, already wrapped and incomplete pairs and ignores examples inside comments and CDATA', () => {
+    const pair = '<del>old</del> <add>new</add>';
+    const input = '<p><add>new</add><del>old</del>.</p><p><subst>' + pair + '</subst>' +
+      '<!-- ' + pair + ' --><![CDATA[' + pair + ']]></p><p><del>old</del><add>incomplete</p>';
+
+    expect(service.normaliseCharacters(input, true)).toBe(input);
   });
 
   it('encodes ordinary and hyphenated TEI line breaks by default', () => {
@@ -65,13 +154,12 @@ describe('ExportService', () => {
     );
   });
 
-  it.each([false, true])('normalises no-break spaces before space-sensitive replacements only when enabled (TEI: %s)', teiEncoded => {
+  it.each([false, true])('normalises no-break spaces before space-sensitive replacements (TEI: %s)', teiEncoded => {
     const input = 'A\u00A0-\u00A0B; value\u00A01/2\u00A0unit; date\u00A01/2\u00A01900; .\u00A0.\u00A0. o.\u00A0s.\u00A0v.';
 
     expect(service.normaliseCharacters(input, teiEncoded)).toBe(
       'A – B; value ½ unit; date 1/2 1900; .\u00A0.\u00A0. o.\u00A0s.\u00A0v.'
     );
-    expect(service.normaliseCharacters(input, teiEncoded, { normaliseCharacters: false })).toBe(input);
   });
 
   it.each([
@@ -136,7 +224,7 @@ describe('ExportService', () => {
     const input = `<p n='1' rend='a > b'>He said "don't".</p>`;
 
     expect(service.normaliseCharacters(input, true)).toBe(
-      `<p n='1' rend='a > b'>He said ”don’t”.</p>`
+      `<p n='1' rend='a &gt; b'>He said ”don’t”.</p>`
     );
   });
 
@@ -144,7 +232,6 @@ describe('ExportService', () => {
     const input = `He said "don't"; 1 < 2 'yes' > 0.`;
 
     expect(service.normaliseCharacters(input)).toBe('He said ”don’t”; 1 < 2 ’yes’ > 0.');
-    expect(service.normaliseCharacters(input, false, { normaliseCharacters: false })).toBe(input);
   });
 
   it('preserves quotes in TEI attributes, comments and CDATA before removing code fences and body wrappers', () => {
@@ -152,7 +239,7 @@ describe('ExportService', () => {
     const input = '```xml\n<body>\n' + content + '\n</body>\n```';
 
     expect(service.normaliseCharacters(input, true)).toBe(
-      `<p><!-- "don't" --><![CDATA["don't"]]><seg rend="a > 'b'">He said ”don’t”.</seg></p>`
+      `<p><!-- "don't" --><![CDATA["don't"]]><seg rend="a &gt; 'b'">He said ”don’t”.</seg></p>`
     );
   });
 
@@ -220,7 +307,7 @@ describe('ExportService', () => {
   it('keeps hi italics tags when they contain nested tags', () => {
     const input = '<p><hi rend="italics">obs.<note place="foot">1</note></hi></p>';
 
-    expect(service.normaliseCharacters(input, true)).toBe(input);
+    expect(service.normaliseCharacters(input, true, { addNoteIds: false })).toBe(input);
   });
 
   it.each([true, false])('preserves short italic highlighting when disabled independently of line break encoding (%s)', encode => {
@@ -245,26 +332,24 @@ describe('ExportService', () => {
 <pb n="32"/>
 <p rend="noIndent">fortsÃ¤ttning pÃ¥ nÃ¤sta sida</p>`;
 
-    expect(service.normaliseCharacters(input, true)).toBe(input);
+    expect(service.normaliseCharacters(input, true, { addNoteIds: false })).toBe(input);
   });
 
   it.each(['txt', 'txt-zip', 'csv', 'tab', 'tei-xml', 'tei-xml-lb', 'docx', 'docx-table'])(
-    'exports %s using each active result’s character setting, including the default for older results', async format => {
+    'preserves ampersands and angle brackets in %s exports of a plain result', async format => {
       const download = vi.spyOn(service as any, 'initiateDownload').mockImplementation(() => {});
-      const images: ImageData[] = [false, true, undefined].map((normaliseCharacters, index) => {
-        const active: DescriptionData = {
-          description: `Result ${index}: "It's" — 1/2 unit`, normaliseCharacters,
-          model: 'test', inputTokens: 0, outputTokens: 0, cost: 0
-        };
-        return {
-          id: index, filename: `image-${index}.png`, uploadKey: `upload-${index}`, base64Image: '', height: 1, width: 1,
-          descriptions: [{ ...active, description: 'Inactive result' }, active],
-          activeDescriptionIndex: 1, generating: false
-        };
-      });
-      TestBed.inject(ImageListService).imageList.push(...images);
+      const active: DescriptionData = {
+        description: `Result: "It's" — <p>A&B</p> & a literal &amp;`,
+        model: 'test', inputTokens: 0, outputTokens: 0, cost: 0
+      };
+      const image: ImageData = {
+        id: 0, filename: 'A&B<C>.png', uploadKey: 'upload-0', base64Image: '', height: 1, width: 1,
+        descriptions: [{ ...active, description: 'Inactive result' }, active],
+        activeDescriptionIndex: 1, generating: false
+      };
+      TestBed.inject(ImageListService).imageList.push(image);
 
-      service.exportImageListToFile(format, 'results');
+      service.exportImageListToFile(format, 'A&B results');
       await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
       const blob = download.mock.calls[0][0] as Blob;
       const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -279,16 +364,31 @@ describe('ExportService', () => {
       if (format.startsWith('docx') || format.startsWith('tei-xml')) {
         const xml = new DOMParser().parseFromString(text, 'application/xml');
         expect(xml.querySelector('parsererror')).toBeNull();
+        if (format.startsWith('tei-xml')) {
+          expect(xml.querySelector('title')?.textContent).toBe('A&B results');
+          expect(xml.querySelector('pb')?.getAttribute('facs')).toBe(image.filename);
+        }
         text = xml.documentElement.textContent!;
       } else if (format === 'csv') {
         text = text.replaceAll('""', '"');
       }
 
-      expect(text).toContain(`Result 0: "It's" — 1/2 unit`);
-      expect(text).toContain('Result 1: ”It’s” — 1/2 unit');
-      expect(text).toContain('Result 2: ”It’s” — 1/2 unit');
+      expect(text).toContain('Result: ”It’s” — <p>A&B</p> & a literal &amp;');
       expect(text).not.toContain('Inactive result');
-      expect(images[1].descriptions[1].description).toBe(`Result 1: "It's" — 1/2 unit`);
+      expect(active.description).toBe(`Result: "It's" — <p>A&B</p> & a literal &amp;`);
     }
   );
+
+  it('escapes ampersands and angle brackets in TEI batch exports', async () => {
+    const download = vi.spyOn(service as any, 'initiateDownload').mockImplementation(() => {});
+    service.generateXMLFromSingleBatch({
+      id: 'batch-1', createdAt: '2026-11-30', taskType: 'transcriptionBatchTei', status: 'success',
+      imageIds: [0], batchIndex: 1, teiBody: '<p>A&B &amp; C < 3 > 0 &lt; 1 &gt; 0</p>'
+    });
+    const blob = download.mock.calls[0][0] as Blob;
+    const xml = new DOMParser().parseFromString(await blob.text(), 'application/xml');
+
+    expect(xml.querySelector('parsererror')).toBeNull();
+    expect(xml.querySelector('body p')?.textContent).toBe('A&B & C < 3 > 0 < 1 > 0');
+  });
 });

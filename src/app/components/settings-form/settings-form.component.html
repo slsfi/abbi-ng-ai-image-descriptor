@@ -168,10 +168,34 @@
 
     <div class="form-field-wrapper">
       <mat-slide-toggle
-            [checked]="settings.normaliseCharacters()"
-            (change)="setNormaliseCharacters($event)"
-            matTooltip="When enabled, standardises quotation marks, apostrophes, dashes, fractions and spacing according to Swedish typographic conventions, inserts nonbreaking spaces in selected expressions, and removes soft hyphens. Changing this setting does not modify existing results."
-      >Normalise characters</mat-slide-toggle>
+            [checked]="settings.normaliseHyphensToEnDashes()"
+            (change)="settings.normaliseHyphensToEnDashes.set($event.checked)"
+            matTooltip="Converts a hyphen to an en dash when it sits between spaces or between a space and a line break."
+      >Replace spaced hyphens with en dashes</mat-slide-toggle>
+    </div>
+
+    <div class="form-field-wrapper">
+      <mat-slide-toggle
+            [checked]="settings.normaliseEmDashesToEnDashes()"
+            (change)="settings.normaliseEmDashesToEnDashes.set($event.checked)"
+            matTooltip="Replaces em dashes (—) with en dashes (–)."
+      >Replace em dashes with en dashes</mat-slide-toggle>
+    </div>
+
+    <div class="form-field-wrapper">
+      <mat-slide-toggle
+            [checked]="settings.replaceLikelyFractions()"
+            (change)="settings.replaceLikelyFractions.set($event.checked)"
+            matTooltip="Replaces common fractions such as 1/2 with single characters such as ½ and skips likely dates such as 1/2 1900."
+      >Replace likely fractions</mat-slide-toggle>
+    </div>
+
+    <div class="form-field-wrapper">
+      <mat-slide-toggle
+            [checked]="settings.insertSwedishNoBreakSpaces()"
+            (change)="settings.insertSwedishNoBreakSpaces.set($event.checked)"
+            matTooltip="Inserts no-break spaces in spaced ellipses (. . .) and the Swedish abbreviations like o. s. v."
+      >Insert Swedish no-break spaces</mat-slide-toggle>
     </div>
 
     @if (selectedTaskTypeValue === 'transcriptionBatchTei' || (selectedTaskTypeValue === 'transcription' && settings.teiEncode())) {
@@ -197,6 +221,22 @@
               (change)="setStripShortPlainItalicHiTags($event)"
               matTooltip="When enabled, removes &lt;hi rend=&quot;italics&quot;&gt; tags around plain text of up to 30 characters and keeps the enclosed text. Longer spans and spans containing nested tags are preserved. When disabled, preserves any italic highlighting in the AI’s response. Changing this setting does not modify existing results."
         >Remove <code>&lt;hi rend=&quot;italics&quot;&gt;</code> tags around short text</mat-slide-toggle>
+      </div>
+
+      <div class="form-field-wrapper">
+        <mat-slide-toggle
+              [checked]="settings.addNoteIds()"
+              (change)="settings.addNoteIds.set($event.checked)"
+              matTooltip="Adds or replaces xml:id on footnotes and endnotes in newly generated TEI. Numbers restart at 1 for each image or batch. With multiple images or batches, IDs include their position (e.g., ftn2-1)."
+        >Add <code>xml:id</code> to footnotes and endnotes</mat-slide-toggle>
+      </div>
+
+      <div class="form-field-wrapper">
+        <mat-slide-toggle
+              [checked]="settings.wrapDelAddInSubst()"
+              (change)="settings.wrapDelAddInSubst.set($event.checked)"
+              matTooltip="Wraps a deletion and the addition that follows when they are adjacent or separated by a single space. Removes that space when wrapping."
+        >Wrap adjacent <code>&lt;del&gt;</code> and <code>&lt;add&gt;</code> in <code>&lt;subst&gt;</code></mat-slide-toggle>
       </div>
     }
   </div>

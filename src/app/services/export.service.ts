@@ -13,7 +13,8 @@ import { ExportFormatOption } from '../types/export.types';
 import { PostprocessingSettings } from '../types/settings.types';
 
 const FALLBACK_FILENAME: string = 'image-descriptions';
-const XML_MARKUP_PATTERN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(?:"[^"]*"|'[^']*'|[^<>'"])*>/g;
+const XML_MARKUP_PATTERN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:"[^"]*"|'[^']*'|[^<>'"])*>/g;
+const XML_ATTRIBUTE_PATTERN = /\s+([^\s=/>]+)\s*=\s*("[^"]*"|'[^']*')/g;
 
 export const EXPORT_FORMAT_OPTIONS: ExportFormatOption[] = [
   { fileFormat: 'docx-table', label: 'Word-document, table-formatted (*.docx)', fileExt: 'docx' },
@@ -349,11 +350,13 @@ export class ExportService {
       imageCounter += 1;
       const description = this.normaliseForExport(this.getActiveDescription(imageObj), '\r\n', teiEncoded);
       if (teiEncoded) {
-        bodyStr += description + '\r\n';
+        bodyStr += this.escapeTeiCharacters(description) + '\r\n';
       } else {
-        bodyStr += '\t\t\t<pb n="' + imageCounter + '" facs="' + imageObj.filename + '"/>\r\n';
+        const facs = this.escapeXmlText(imageObj.filename);
+        const escapedDescription = this.escapeXmlText(description);
+        bodyStr += '\t\t\t<pb n="' + imageCounter + '" facs="' + facs + '"/>\r\n';
         bodyStr += '\t\t\t<p>\r\n';
-        bodyStr += `\t\t\t\t${useLb ? '<lb break="line"/>' : ''}` + description.replaceAll('\r\n', `\r\n\t\t\t\t${useLb ? '<lb break="line"/>' : ''}`);
+        bodyStr += `\t\t\t\t${useLb ? '<lb break="line"/>' : ''}` + escapedDescription.replaceAll('\r\n', `\r\n\t\t\t\t${useLb ? '<lb break="line"/>' : ''}`);
         bodyStr += '\r\n\t\t\t</p>\r\n';
       }
     });
@@ -373,7 +376,7 @@ export class ExportService {
     trimmedBody = trimmedBody.trim() + '\r\n';
 
     let contentStr = this.getTeiHeader(filename);
-    contentStr += trimmedBody;
+    contentStr += this.escapeTeiCharacters(trimmedBody);
     contentStr += this.getTeiTrailer();
     return contentStr;
   }
@@ -384,7 +387,7 @@ export class ExportService {
     contentStr += '\t<teiHeader>\r\n';
     contentStr += '\t\t<fileDesc>\r\n';
     contentStr += '\t\t\t<titleStmt>\r\n';
-    contentStr += '\t\t\t\t<title>' + filename + '</title>\r\n';
+    contentStr += '\t\t\t\t<title>' + this.escapeXmlText(filename) + '</title>\r\n';
     contentStr += '\t\t\t</titleStmt>\r\n';
     contentStr += '\t\t\t<publicationStmt>\r\n';
     contentStr += '\t\t\t\t<publisher></publisher>\r\n';
@@ -404,6 +407,29 @@ export class ExportService {
     contentStr += '\t</text>\r\n';
     contentStr += '</TEI>\r\n';
     return contentStr;
+  }
+
+  private escapeXmlText(text: string): string {
+    return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  }
+
+  /**
+   * Escapes ampersands and angle brackets in TEI text and attribute values.
+   * Preserves tags, XML references, comments, CDATA, and processing instructions.
+   */
+  private escapeTeiCharacters(text: string): string {
+    const escapeText = (value: string) => value.replace(
+      /[<>]|&(?!amp;|lt;|gt;|apos;|quot;|#\d+;|#x[\da-fA-F]+;)/g,
+      character => this.escapeXmlText(character)
+    );
+
+    return text.replace(
+      /(<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>)|(<\/?[\p{L}_:][\p{L}\p{N}\p{M}_.:·-]*(?:\s+[^\s<>'"/=]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\/?>)|[^<]+|</gu,
+      (token, verbatim: string | undefined, tag: string | undefined) => {
+        if (verbatim) return verbatim;
+        return tag ? tag.replace(/"[^"]*"|'[^']*'/g, escapeText) : escapeText(token);
+      }
+    );
   }
 
   private escapeDelimitedValue(value: any, delimiter: string): string {
@@ -567,7 +593,7 @@ export class ExportService {
   private setLbBreakAttribute(tag: string, breakType: 'line' | 'word'): string {
     // Match whole attributes so text such as break="no" inside another value is preserved.
     const attributes = tag.slice(3, -1).replace(
-      /\s+([^\s=/>]+)\s*=\s*(?:"[^"]*"|'[^']*')/g,
+      XML_ATTRIBUTE_PATTERN,
       (attribute, name: string) => name === 'break' ? '' : attribute
     );
     return `<lb break="${breakType}"${attributes}>`;
@@ -581,7 +607,7 @@ export class ExportService {
       text = text.trim();
       text = this.extractBody(text);
       text = text.trim();
-    } else if (description?.normaliseCharacters ?? true) {
+    } else {
       // Replace straight quotation characters
       text = text.replaceAll("'", '’');
       text = text.replaceAll('"', '”');
@@ -623,41 +649,52 @@ export class ExportService {
     s: string,
     teiEncoded: boolean = false,
     {
-      normaliseCharacters = true,
+      normaliseHyphensToEnDashes = true,
+      normaliseEmDashesToEnDashes = true,
+      replaceLikelyFractions = true,
+      insertSwedishNoBreakSpaces = true,
       repairParagraphBreaksAcrossPages = true,
       encodeLineBreakTypes = true,
-      stripShortPlainItalicHiTags = true
-    }: Partial<PostprocessingSettings> = {}
+      stripShortPlainItalicHiTags = true,
+      addNoteIds = true,
+      wrapDelAddInSubst = true
+    }: Partial<PostprocessingSettings> = {},
+    noteIdGroupIndex?: number
   ): string {
-    // Remove all carriage returns
-    let text = s.replaceAll('\r', '');
+    // Match substitutions before typography cleanup can change the separator.
+    let text = teiEncoded && wrapDelAddInSubst ? this.wrapDelAddInSubst(s) : s;
+    text = text.replaceAll('\r', '');
 
-    if (normaliseCharacters) {
-      // Replace no-break spaces before later matches that require ordinary spaces.
-      text = text.replaceAll('\u00A0', ' ');
-      // Remove soft hyphen (U+00AD; &shy;)
-      text = text.replaceAll('\u00AD', '');
+    // Replace no-break spaces before later matches that require ordinary spaces.
+    text = text.replaceAll('\u00A0', ' ');
+    // Remove soft hyphen (U+00AD; &shy;)
+    text = text.replaceAll('\u00AD', '');
+
+    // Correct a transcription artifact at line endings.
+    text = text.replaceAll('¬\n', '-\n');
+    if (teiEncoded) {
+      text = this.escapeTeiCharacters(text);
     }
 
-    // Correct the transcription artifact regardless of character normalisation.
-    text = text.replaceAll('¬\n', '-\n');
-    // Entity encoding
-    text = text.replaceAll('& ', '&amp; ');
-
-    if (normaliseCharacters) {
+    if (normaliseHyphensToEnDashes) {
       // Replace hyphens with dashes when surrounded by combinations of space and newline
       text = text.replaceAll(' -\n', ' –\n');
       text = text.replaceAll('\n- ', '\n– ');
       text = text.replaceAll(' - ', ' – ');
+    }
+
+    if (normaliseEmDashesToEnDashes) {
       // Replace em dash with en dash
       text = text.replaceAll('—', '–');
+    }
 
-      // Replace straight quotation marks outside tags (' and "" to ’ and ”, respectively),
-      // preserving XML markup in TEI responses.
-      text = this.replaceStraightQuotes(text, teiEncoded);
-      // Replace apostrophe-like characters
-      text = text.replaceAll('´', '’');
+    // Replace straight quotation marks outside tags (' and "" to ’ and ”, respectively),
+    // preserving XML markup in TEI responses.
+    text = this.replaceStraightQuotes(text, teiEncoded);
+    // Replace apostrophe-like characters
+    text = text.replaceAll('´', '’');
 
+    if (replaceLikelyFractions) {
       // Replace fractions (avoid when followed by a 2-, 3-, or 4-digit "year")
       text = text.replace(/ 1\/2 (?!\d{2,4})/g, ' ½ ');
       text = text.replace(/ 1\/3 (?!\d{2,4})/g, ' ⅓ ');
@@ -677,10 +714,13 @@ export class ExportService {
       text = text.replace(/ 7\/8 (?!\d{2,4})/g, ' ⅞ ');
       text = text.replace(/ 1\/9 (?!\d{2,4})/g, ' ⅑ ');
       text = text.replace(/ 1\/10 (?!\d{2,4})/g, ' ⅒ ');
+    }
 
+    if (insertSwedishNoBreakSpaces) {
       // Insert no-break spaces as customary in Swedish typography
       text = text.replaceAll('. . .', '. . .');
       text = text.replaceAll('o. s. v.', 'o. s. v.');
+      text = text.replaceAll('t. o. m.', 't. o. m.');
     }
 
     text = text.trim();
@@ -721,9 +761,97 @@ export class ExportService {
         text = this.mapLbTags(text, tag => this.setLbBreakAttribute(tag, 'line'));
         text = this.fixLbEncoding(text);
       }
+      if (addNoteIds) {
+        text = this.addNoteIds(text, noteIdGroupIndex);
+      }
     }
 
     return text;
+  }
+
+  /**
+   * Wraps a `<del>` and the `<add>` sibling that follows it in `<subst>` when
+   * the pair is outside an existing `<subst>`. The elements must be adjacent
+   * in the input or separated by one ordinary space, which is removed.
+   */
+  private wrapDelAddInSubst(input: string): string {
+    if (!/<del[\s/>]/.test(input) || !/<add[\s/>]/.test(input)) return input;
+
+    type Span = { start: number; end: number };
+    const openElements: { name: string; start: number; deletion?: Span }[] = [];
+    const edits: (Span & { text: string })[] = [];
+    let previousDeletion: Span | undefined;
+
+    for (const match of input.matchAll(XML_MARKUP_PATTERN)) {
+      const [tag] = match;
+      const elementTag = /^<(\/?)([\p{L}_:][\p{L}\p{N}\p{M}_.:·-]*)(?=[\s/>])/u.exec(tag);
+      if (!elementTag) continue;
+
+      const [, closing, name] = elementTag;
+      const start = match.index;
+      const end = start + tag.length;
+      let element;
+      if (closing) {
+        element = openElements.pop();
+        if (element?.name !== name) {
+          openElements.length = 0;
+          previousDeletion = undefined;
+          continue;
+        }
+      } else {
+        const gap = previousDeletion && input.slice(previousDeletion.end, start);
+        const deletion = name === 'add' && (gap === '' || gap === ' ') ? previousDeletion : undefined;
+        element = { name, start, deletion };
+        if (!tag.endsWith('/>')) {
+          openElements.push(element);
+          previousDeletion = undefined;
+          continue;
+        }
+      }
+
+      if (element.deletion) {
+        edits.push(
+          { start: element.deletion.start, end: element.deletion.start, text: '<subst>' },
+          { start: element.deletion.end, end: element.start, text: '' },
+          { start: end, end, text: '</subst>' }
+        );
+      }
+      previousDeletion = name === 'del' && !openElements.some(parent => parent.name === 'subst')
+        ? { start: element.start, end }
+        : undefined;
+    }
+
+    // Inner pairs can finish before outer pairs. Apply edits in source order.
+    edits.sort((first, second) => first.start - second.start);
+    let result = '';
+    let cursor = 0;
+    for (const edit of edits) {
+      result += input.slice(cursor, edit.start) + edit.text;
+      cursor = edit.end;
+    }
+    return result + input.slice(cursor);
+  }
+
+  private addNoteIds(input: string, groupIndex?: number): string {
+    const prefix = groupIndex === undefined ? 'ftn' : 'ftn' + groupIndex + '-';
+    let noteNumber = 0;
+
+    return input.replace(XML_MARKUP_PATTERN, tag => {
+      if (!/^<note(?=[\s/>])/.test(tag)) return tag;
+
+      let place: string | undefined;
+      const attributes = tag.slice(5, -1).replace(
+        XML_ATTRIBUTE_PATTERN,
+        (attribute, name: string, value: string) => {
+          if (name === 'place') place = value.slice(1, -1);
+          return name === 'xml:id' ? '' : attribute;
+        }
+      );
+
+      if (place !== 'foot' && place !== 'end') return tag;
+      noteNumber++;
+      return '<note xml:id="' + prefix + noteNumber + '"' + attributes + '>';
+    });
   }
 
   /**

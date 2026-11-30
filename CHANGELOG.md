@@ -11,11 +11,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - Edit description dialog: a button for rotating the image preview 90° clockwise on each click.
+- A parallel processing slider for bulk generation. The slider adapts to the number of images or TEI batches available and defaults to 1.
+- A reset button for the session API cost estimate. The button is disabled at zero, and its tooltip remains available.
+- A postprocessing setting, enabled by default, that adds or replaces `xml:id` on footnotes and endnotes in per-image and batched TEI transcription. Note numbering starts at 1 for each image or batch. IDs use `ftn1` for the first note in a single image or batch, and include the 1-based image or batch position when there are several (for example, `ftn2-1`).
+- A postprocessing setting, enabled by default, that wraps a `<del>` followed by an `<add>` in `<subst>` for per-image and batched TEI transcription. The two elements must be adjacent or separated by one ordinary space, which is removed when wrapping.
 
 ### Changed
 
 - Edit description dialog: reduce image zoom steps from 25 to 10 percentage points.
 - Edit description dialog: reset button resets both zoom and rotation.
+- Update `nginx` to 1.30.8.
+- Replace the general character normalisation switch with four default-on options for converting spaced hyphens and em dashes to en dashes, replacing likely fractions, and inserting Swedish no-break spaces. The spacing option covers spaced ellipses and the abbreviations `o. s. v.` and `t. o. m.`.
+- Always normalise quotation marks and apostrophes, remove soft hyphens, and convert incoming no-break spaces to ordinary spaces before applying the optional spacing rules.
+- Update Gemini 4 Carbon and Argon pricing.
+
+### Fixed
+
+- Keep `&`, `<`, and `>` literal in plain text. Escape them in TEI XML text and attribute values, including when exporting plain transcriptions as XML. Preserve TEI markup and existing entity references.
 
 ### Removed
 

@@ -1,6 +1,7 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { BreakpointObserver, BreakpointState } from '@angular/cdk/layout';
+import { OverlayContainer } from '@angular/cdk/overlay';
 import { FormControl, FormGroup, Validators } from '@angular/forms';
 import { MatStepper } from '@angular/material/stepper';
 import { By } from '@angular/platform-browser';
@@ -178,6 +179,41 @@ describe('AppComponent', () => {
     TestBed.inject(CostService).addCost(0.123);
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelector('.run-context-cost .run-context-value').textContent).toBe('$0.123');
+  });
+
+  it('resets the session API cost only when nonzero and keeps the tooltip available at zero', async () => {
+    const costs = TestBed.inject(CostService);
+    const reset = vi.spyOn(costs, 'resetCost');
+    await fixture.whenStable();
+
+    const amount: HTMLElement = fixture.nativeElement.querySelector('.run-context-cost .run-context-value');
+    const resetButton: HTMLButtonElement = fixture.nativeElement.querySelector('button[aria-label="Reset session API cost"]');
+    expect(resetButton.getAttribute('aria-disabled')).toBe('true');
+    expect(resetButton.tabIndex).toBe(0);
+    resetButton.click();
+    expect(reset).not.toHaveBeenCalled();
+
+    resetButton.dispatchEvent(new MouseEvent('mouseenter'));
+    const overlay = TestBed.inject(OverlayContainer).getContainerElement();
+    await vi.waitFor(() => {
+      expect(overlay.querySelector('.mat-mdc-tooltip')?.textContent)
+        .toContain('Reset the session API cost estimate to $0.00');
+    });
+
+    costs.addCost(0.123);
+    await fixture.whenStable();
+    expect(amount.textContent).toBe('$0.123');
+    expect(resetButton.getAttribute('aria-disabled')).toBeNull();
+
+    resetButton.click();
+    await fixture.whenStable();
+    expect(amount.textContent).toBe('$0.00');
+    expect(resetButton.getAttribute('aria-disabled')).toBe('true');
+
+    costs.addCost(0.045);
+    await fixture.whenStable();
+    expect(amount.textContent).toBe('$0.045');
+    expect(resetButton.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('gates the image step on observable membership and deferred child loading output', async () => {
