@@ -25,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Replace the general character normalisation switch with four default-on options for converting spaced hyphens and em dashes to en dashes, replacing likely fractions, and inserting Swedish no-break spaces. The spacing option covers spaced ellipses and the abbreviations `o. s. v.` and `t. o. m.`.
 - Always normalise quotation marks and apostrophes, remove soft hyphens, and convert incoming no-break spaces to ordinary spaces before applying the optional spacing rules.
 - Update Gemini 4 Carbon and Argon pricing.
+- Deps: update `docx` to 9.16.2.
 - Deps (dev): update `vitest` to 5.1.2.
 
 ### Fixed
