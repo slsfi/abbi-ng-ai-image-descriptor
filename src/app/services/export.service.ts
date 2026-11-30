@@ -656,12 +656,14 @@ export class ExportService {
       repairParagraphBreaksAcrossPages = true,
       encodeLineBreakTypes = true,
       stripShortPlainItalicHiTags = true,
-      addNoteIds = true
+      addNoteIds = true,
+      wrapDelAddInSubst = true
     }: Partial<PostprocessingSettings> = {},
     noteIdGroupIndex?: number
   ): string {
-    // Remove all carriage returns
-    let text = s.replaceAll('\r', '');
+    // Match substitutions before typography cleanup can change the separator.
+    let text = teiEncoded && wrapDelAddInSubst ? this.wrapDelAddInSubst(s) : s;
+    text = text.replaceAll('\r', '');
 
     // Replace no-break spaces before later matches that require ordinary spaces.
     text = text.replaceAll('\u00A0', ' ');
@@ -765,6 +767,69 @@ export class ExportService {
     }
 
     return text;
+  }
+
+  /**
+   * Wraps a `<del>` and the `<add>` sibling that follows it in `<subst>` when
+   * the pair is outside an existing `<subst>`. The elements must be adjacent
+   * in the input or separated by one ordinary space, which is removed.
+   */
+  private wrapDelAddInSubst(input: string): string {
+    if (!/<del[\s/>]/.test(input) || !/<add[\s/>]/.test(input)) return input;
+
+    type Span = { start: number; end: number };
+    const openElements: { name: string; start: number; deletion?: Span }[] = [];
+    const edits: (Span & { text: string })[] = [];
+    let previousDeletion: Span | undefined;
+
+    for (const match of input.matchAll(XML_MARKUP_PATTERN)) {
+      const [tag] = match;
+      const elementTag = /^<(\/?)([\p{L}_:][\p{L}\p{N}\p{M}_.:·-]*)(?=[\s/>])/u.exec(tag);
+      if (!elementTag) continue;
+
+      const [, closing, name] = elementTag;
+      const start = match.index;
+      const end = start + tag.length;
+      let element;
+      if (closing) {
+        element = openElements.pop();
+        if (element?.name !== name) {
+          openElements.length = 0;
+          previousDeletion = undefined;
+          continue;
+        }
+      } else {
+        const gap = previousDeletion && input.slice(previousDeletion.end, start);
+        const deletion = name === 'add' && (gap === '' || gap === ' ') ? previousDeletion : undefined;
+        element = { name, start, deletion };
+        if (!tag.endsWith('/>')) {
+          openElements.push(element);
+          previousDeletion = undefined;
+          continue;
+        }
+      }
+
+      if (element.deletion) {
+        edits.push(
+          { start: element.deletion.start, end: element.deletion.start, text: '<subst>' },
+          { start: element.deletion.end, end: element.start, text: '' },
+          { start: end, end, text: '</subst>' }
+        );
+      }
+      previousDeletion = name === 'del' && !openElements.some(parent => parent.name === 'subst')
+        ? { start: element.start, end }
+        : undefined;
+    }
+
+    // Inner pairs can finish before outer pairs. Apply edits in source order.
+    edits.sort((first, second) => first.start - second.start);
+    let result = '';
+    let cursor = 0;
+    for (const edit of edits) {
+      result += input.slice(cursor, edit.start) + edit.text;
+      cursor = edit.end;
+    }
+    return result + input.slice(cursor);
   }
 
   private addNoteIds(input: string, groupIndex?: number): string {

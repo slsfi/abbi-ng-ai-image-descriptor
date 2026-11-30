@@ -230,6 +230,14 @@
               matTooltip="Adds or replaces xml:id on footnotes and endnotes in newly generated TEI. Numbers restart at 1 for each image or batch. With multiple images or batches, IDs include their position (e.g., ftn2-1)."
         >Add <code>xml:id</code> to footnotes and endnotes</mat-slide-toggle>
       </div>
+
+      <div class="form-field-wrapper">
+        <mat-slide-toggle
+              [checked]="settings.wrapDelAddInSubst()"
+              (change)="settings.wrapDelAddInSubst.set($event.checked)"
+              matTooltip="Wraps a deletion and the addition that follows when they are adjacent or separated by a single space. Removes that space when wrapping."
+        >Wrap adjacent <code>&lt;del&gt;</code> and <code>&lt;add&gt;</code> in <code>&lt;subst&gt;</code></mat-slide-toggle>
+      </div>
     }
   </div>
 

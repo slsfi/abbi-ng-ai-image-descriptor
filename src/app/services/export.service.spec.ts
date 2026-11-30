@@ -78,7 +78,8 @@ describe('ExportService', () => {
       repairParagraphBreaksAcrossPages: false,
       encodeLineBreakTypes: false,
       stripShortPlainItalicHiTags: false,
-      addNoteIds: false
+      addNoteIds: false,
+      wrapDelAddInSubst: false
     })).toBe('<p>hyphen-\n<lb/>ated word; a ¬ b</p>');
   });
 
@@ -106,6 +107,43 @@ describe('ExportService', () => {
     expect(service.normaliseCharacters(input, true, { addNoteIds: false })).toBe(input);
     expect(service.normaliseCharacters(input, false, { addNoteIds: true }))
       .toBe(service.normaliseCharacters(input, false));
+  });
+
+  it.each(['', ' '])('wraps a deletion followed by an addition by default with separator "%s"', separator => {
+    const input = '<p>Han skulle <del>köpa</del>' + separator + '<add>handla</add> ärtor.</p>';
+
+    expect(service.normaliseCharacters(input, true)).toBe(
+      '<p>Han skulle <subst><del>köpa</del><add>handla</add></subst> ärtor.</p>'
+    );
+    expect(service.normaliseCharacters(input, true, { wrapDelAddInSubst: false })).toBe(input);
+    expect(service.normaliseCharacters(input, false)).toBe(input);
+  });
+
+  it('wraps complete pairs with attributes and nested elements, including back-to-back pairs', () => {
+    const input = '<p><del rend="a > b">Outer <del>old</del><add>new</add></del> <add><hi>New</hi></add>' +
+      '<del>Second</del><add>Pair</add></p>';
+
+    expect(service.normaliseCharacters(input, true)).toBe(
+      '<p><subst><del rend="a &gt; b">Outer <subst><del>old</del><add>new</add></subst></del>' +
+      '<add><hi>New</hi></add></subst><subst><del>Second</del><add>Pair</add></subst></p>'
+    );
+  });
+
+  it.each(['  ', '\t', '\n', '\r', '\u00A0', '\u00AD', '&#32;', ' and ', '<lb/>', '<!-- comment -->'])(
+    'leaves a pair unwrapped with separator "%s"', separator => {
+      const input = '<p><del>old</del>' + separator + '<add>new</add></p>';
+
+      expect(service.normaliseCharacters(input, true))
+        .toBe(service.normaliseCharacters(input, true, { wrapDelAddInSubst: false }));
+    }
+  );
+
+  it('skips reversed, already wrapped and incomplete pairs and ignores examples inside comments and CDATA', () => {
+    const pair = '<del>old</del> <add>new</add>';
+    const input = '<p><add>new</add><del>old</del>.</p><p><subst>' + pair + '</subst>' +
+      '<!-- ' + pair + ' --><![CDATA[' + pair + ']]></p><p><del>old</del><add>incomplete</p>';
+
+    expect(service.normaliseCharacters(input, true)).toBe(input);
   });
 
   it('encodes ordinary and hyphenated TEI line breaks by default', () => {

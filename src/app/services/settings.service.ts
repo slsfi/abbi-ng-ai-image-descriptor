@@ -36,6 +36,7 @@ export class SettingsService {
   readonly encodeLineBreakTypes = signal<boolean>(true);
   readonly stripShortPlainItalicHiTags = signal<boolean>(true);
   readonly addNoteIds = signal<boolean>(true);
+  readonly wrapDelAddInSubst = signal<boolean>(true);
 
   readonly batchSizeMin = signal<number>(BATCH_SIZE_MIN);
   readonly batchSizeMax = signal<number>(BATCH_SIZE_MAX);
@@ -192,6 +193,7 @@ export class SettingsService {
       encodeLineBreakTypes: this.encodeLineBreakTypes(),
       stripShortPlainItalicHiTags: this.stripShortPlainItalicHiTags(),
       addNoteIds: this.addNoteIds(),
+      wrapDelAddInSubst: this.wrapDelAddInSubst(),
       batchSize: this.batchSize(),
     };
   }
