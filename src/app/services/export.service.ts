@@ -715,6 +715,7 @@ export class ExportService {
       // Insert no-break spaces as customary in Swedish typography
       text = text.replaceAll('. . .', '. . .');
       text = text.replaceAll('o. s. v.', 'o. s. v.');
+      text = text.replaceAll('t. o. m.', 't. o. m.');
     }
 
     text = text.trim();
