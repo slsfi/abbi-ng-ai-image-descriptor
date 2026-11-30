@@ -37,16 +37,25 @@ describe('ExportService', () => {
 
   it.each([false, true])('normalises characters with all typography switches off (TEI: %s)', teiEncoded => {
     const input = `  "It's"\u00A0´ - — soft\u00ADhyphen 1/2 unit . . . o. s. v. & text\r\nhyphen¬\r\nated  `;
+    const ampersand = teiEncoded ? '&amp;' : '&';
 
     expect(service.normaliseCharacters(input, teiEncoded)).toBe(
-      '”It’s” ’ – – softhyphen ½ unit .\u00A0.\u00A0. o.\u00A0s.\u00A0v. &amp; text\nhyphen-\nated'
+      `”It’s” ’ – – softhyphen ½ unit .\u00A0.\u00A0. o.\u00A0s.\u00A0v. ${ampersand} text\nhyphen-\nated`
     );
     expect(service.normaliseCharacters(input, teiEncoded, {
       normaliseHyphensToEnDashes: false,
       normaliseEmDashesToEnDashes: false,
       replaceLikelyFractions: false,
       insertSwedishNoBreakSpaces: false
-    })).toBe('”It’s” ’ - — softhyphen 1/2 unit . . . o. s. v. &amp; text\nhyphen-\nated');
+    })).toBe(`”It’s” ’ - — softhyphen 1/2 unit . . . o. s. v. ${ampersand} text\nhyphen-\nated`);
+  });
+
+  it('escapes bare ampersands in TEI while preserving XML references and literal markup content', () => {
+    const input = '<p rend="A&B">A&B &amp; &#38; &#x26;<!-- A&B --><![CDATA[A&B]]><?test A&B?></p>';
+
+    expect(service.normaliseCharacters(input, true)).toBe(
+      '<p rend="A&amp;B">A&amp;B &amp; &#38; &#x26;<!-- A&B --><![CDATA[A&B]]><?test A&B?></p>'
+    );
   });
 
   it.each([
@@ -262,20 +271,20 @@ describe('ExportService', () => {
   });
 
   it.each(['txt', 'txt-zip', 'csv', 'tab', 'tei-xml', 'tei-xml-lb', 'docx', 'docx-table'])(
-    'normalises straight quotes in %s exports of the active result', async format => {
+    'preserves ampersands and normalises quotes in %s exports of a plain result', async format => {
       const download = vi.spyOn(service as any, 'initiateDownload').mockImplementation(() => {});
       const active: DescriptionData = {
-        description: `Result: "It's" — 1/2 unit`,
+        description: `Result: "It's" — A&B & a literal &amp;`,
         model: 'test', inputTokens: 0, outputTokens: 0, cost: 0
       };
       const image: ImageData = {
-        id: 0, filename: 'image.png', uploadKey: 'upload-0', base64Image: '', height: 1, width: 1,
+        id: 0, filename: 'A&B.png', uploadKey: 'upload-0', base64Image: '', height: 1, width: 1,
         descriptions: [{ ...active, description: 'Inactive result' }, active],
         activeDescriptionIndex: 1, generating: false
       };
       TestBed.inject(ImageListService).imageList.push(image);
 
-      service.exportImageListToFile(format, 'results');
+      service.exportImageListToFile(format, 'A&B results');
       await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
       const blob = download.mock.calls[0][0] as Blob;
       const bytes = new Uint8Array(await blob.arrayBuffer());
@@ -290,14 +299,31 @@ describe('ExportService', () => {
       if (format.startsWith('docx') || format.startsWith('tei-xml')) {
         const xml = new DOMParser().parseFromString(text, 'application/xml');
         expect(xml.querySelector('parsererror')).toBeNull();
+        if (format.startsWith('tei-xml')) {
+          expect(xml.querySelector('title')?.textContent).toBe('A&B results');
+          expect(xml.querySelector('pb')?.getAttribute('facs')).toBe(image.filename);
+        }
         text = xml.documentElement.textContent!;
       } else if (format === 'csv') {
         text = text.replaceAll('""', '"');
       }
 
-      expect(text).toContain('Result: ”It’s” — 1/2 unit');
+      expect(text).toContain('Result: ”It’s” — A&B & a literal &amp;');
       expect(text).not.toContain('Inactive result');
-      expect(active.description).toBe(`Result: "It's" — 1/2 unit`);
+      expect(active.description).toBe(`Result: "It's" — A&B & a literal &amp;`);
     }
   );
+
+  it('escapes bare ampersands in TEI batch exports without double-escaping references', async () => {
+    const download = vi.spyOn(service as any, 'initiateDownload').mockImplementation(() => {});
+    service.generateXMLFromSingleBatch({
+      id: 'batch-1', createdAt: '2026-11-30', taskType: 'transcriptionBatchTei', status: 'success',
+      imageIds: [0], batchIndex: 1, teiBody: '<p>A&B &amp; C</p>'
+    });
+    const blob = download.mock.calls[0][0] as Blob;
+    const xml = new DOMParser().parseFromString(await blob.text(), 'application/xml');
+
+    expect(xml.querySelector('parsererror')).toBeNull();
+    expect(xml.querySelector('body p')?.textContent).toBe('A&B & C');
+  });
 });
