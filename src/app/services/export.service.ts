@@ -13,7 +13,8 @@ import { ExportFormatOption } from '../types/export.types';
 import { PostprocessingSettings } from '../types/settings.types';
 
 const FALLBACK_FILENAME: string = 'image-descriptions';
-const XML_MARKUP_PATTERN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<(?:"[^"]*"|'[^']*'|[^<>'"])*>/g;
+const XML_MARKUP_PATTERN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:"[^"]*"|'[^']*'|[^<>'"])*>/g;
+const XML_ATTRIBUTE_PATTERN = /\s+([^\s=/>]+)\s*=\s*("[^"]*"|'[^']*')/g;
 
 export const EXPORT_FORMAT_OPTIONS: ExportFormatOption[] = [
   { fileFormat: 'docx-table', label: 'Word-document, table-formatted (*.docx)', fileExt: 'docx' },
@@ -592,7 +593,7 @@ export class ExportService {
   private setLbBreakAttribute(tag: string, breakType: 'line' | 'word'): string {
     // Match whole attributes so text such as break="no" inside another value is preserved.
     const attributes = tag.slice(3, -1).replace(
-      /\s+([^\s=/>]+)\s*=\s*(?:"[^"]*"|'[^']*')/g,
+      XML_ATTRIBUTE_PATTERN,
       (attribute, name: string) => name === 'break' ? '' : attribute
     );
     return `<lb break="${breakType}"${attributes}>`;
@@ -654,8 +655,10 @@ export class ExportService {
       insertSwedishNoBreakSpaces = true,
       repairParagraphBreaksAcrossPages = true,
       encodeLineBreakTypes = true,
-      stripShortPlainItalicHiTags = true
-    }: Partial<PostprocessingSettings> = {}
+      stripShortPlainItalicHiTags = true,
+      addNoteIds = true
+    }: Partial<PostprocessingSettings> = {},
+    noteIdGroupIndex?: number
   ): string {
     // Remove all carriage returns
     let text = s.replaceAll('\r', '');
@@ -756,9 +759,34 @@ export class ExportService {
         text = this.mapLbTags(text, tag => this.setLbBreakAttribute(tag, 'line'));
         text = this.fixLbEncoding(text);
       }
+      if (addNoteIds) {
+        text = this.addNoteIds(text, noteIdGroupIndex);
+      }
     }
 
     return text;
+  }
+
+  private addNoteIds(input: string, groupIndex?: number): string {
+    const prefix = groupIndex === undefined ? 'ftn' : 'ftn' + groupIndex + '-';
+    let noteNumber = 0;
+
+    return input.replace(XML_MARKUP_PATTERN, tag => {
+      if (!/^<note(?=[\s/>])/.test(tag)) return tag;
+
+      let place: string | undefined;
+      const attributes = tag.slice(5, -1).replace(
+        XML_ATTRIBUTE_PATTERN,
+        (attribute, name: string, value: string) => {
+          if (name === 'place') place = value.slice(1, -1);
+          return name === 'xml:id' ? '' : attribute;
+        }
+      );
+
+      if (place !== 'foot' && place !== 'end') return tag;
+      noteNumber++;
+      return '<note xml:id="' + prefix + noteNumber + '"' + attributes + '>';
+    });
   }
 
   /**

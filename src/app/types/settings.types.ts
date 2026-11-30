@@ -10,6 +10,7 @@ export interface PostprocessingSettings {
   repairParagraphBreaksAcrossPages: boolean;
   encodeLineBreakTypes: boolean;
   stripShortPlainItalicHiTags: boolean;
+  addNoteIds: boolean;
 }
 
 export interface RequestSettings extends PostprocessingSettings {

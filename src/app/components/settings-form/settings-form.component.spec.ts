@@ -159,6 +159,34 @@ describe('SettingsFormComponent', () => {
     expect(lineBreakSwitch()!.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('enables note IDs by default and preserves the opt-out across both TEI tasks', async () => {
+    const root: HTMLElement = fixture.nativeElement;
+    const findSwitch = () => Array.from(root.querySelectorAll('mat-slide-toggle'))
+      .find(toggle => toggle.textContent?.trim() === 'Add xml:id to footnotes and endnotes')
+      ?.querySelector<HTMLButtonElement>('button[role="switch"]');
+
+    expect(findSwitch()).toBeUndefined();
+    settings.updateSelectedTaskType('transcription');
+    await fixture.whenStable();
+    expect(findSwitch()).toBeUndefined();
+
+    settings.updateTeiEncode(true);
+    await fixture.whenStable();
+    expect(findSwitch()?.getAttribute('aria-checked')).toBe('true');
+
+    findSwitch()!.click();
+    await fixture.whenStable();
+    expect(settings.getSettings().addNoteIds).toBe(false);
+
+    settings.updateSelectedTaskType('altText');
+    await fixture.whenStable();
+    expect(findSwitch()).toBeUndefined();
+    settings.updateTeiEncode(false);
+    settings.updateSelectedTaskType('transcriptionBatchTei');
+    await fixture.whenStable();
+    expect(findSwitch()?.getAttribute('aria-checked')).toBe('false');
+  });
+
   it('renders task, model, and batch-size changes from the existing signals', async () => {
     settings.updateSelectedTaskType('transcriptionBatchTei');
     await fixture.whenStable();

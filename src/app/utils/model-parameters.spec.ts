@@ -26,6 +26,7 @@ function createSettings(overrides: Partial<RequestSettings> = {}): RequestSettin
         teiEncode: false,
         encodeLineBreakTypes: true,
         stripShortPlainItalicHiTags: true,
+        addNoteIds: true,
         normaliseHyphensToEnDashes: true,
         normaliseEmDashesToEnDashes: true,
         replaceLikelyFractions: true,

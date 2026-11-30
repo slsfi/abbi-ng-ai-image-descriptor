@@ -214,8 +214,10 @@ export class GenerateDescriptionsComponent implements OnInit {
         await this.generateBatches(images, settings, promptTemplate, signal);
       } else if (settings.taskType === 'transcription' && settings.teiEncode) {
         const teiTemplate = this.getTeiEncodePromptTemplate();
-        await this.processAll(images, 'image', signal, image =>
-          this.transcribeAndTeiEncode(image, settings, promptTemplate, teiTemplate, signal)
+        await this.processAll(images, 'image', signal, (image, index) =>
+          this.transcribeAndTeiEncode(
+            image, settings, promptTemplate, teiTemplate, images.length > 1 ? index + 1 : undefined, signal
+          )
         );
       } else {
         await this.processAll(images, 'image', signal, image =>
@@ -243,7 +245,7 @@ export class GenerateDescriptionsComponent implements OnInit {
     items: T[],
     kind: 'image' | 'batch',
     signal: AbortSignal,
-    process: (item: T) => Promise<GenerationOutcome>
+    process: (item: T, index: number) => Promise<GenerationOutcome>
   ): Promise<void> {
     let next = 0;
     let active = 0;
@@ -268,12 +270,12 @@ export class GenerateDescriptionsComponent implements OnInit {
 
     const worker = async () => {
       while (!signal.aborted && next < items.length && (kind === 'batch' || !this.bulkRun?.error)) {
-        const item = items[next++];
+        const index = next++;
         active++;
         updateProgress();
         let outcome: GenerationOutcome;
         try {
-          outcome = await process(item);
+          outcome = await process(items[index], index);
         } catch (error) {
           console.error(error);
           this.showAPIErrorMessage('Generation failed. See the browser console for details.');
@@ -299,7 +301,12 @@ export class GenerateDescriptionsComponent implements OnInit {
     this.setGlobalGenerating(true);
     try {
       if (settings.taskType === 'transcription' && settings.teiEncode) {
-        await this.transcribeAndTeiEncode(imageObj, settings, promptTemplate, this.getTeiEncodePromptTemplate());
+        const images = this.imageListService.imageList;
+        const index = images.indexOf(imageObj);
+        const noteIdGroupIndex = images.length > 1 && index >= 0 ? index + 1 : undefined;
+        await this.transcribeAndTeiEncode(
+          imageObj, settings, promptTemplate, this.getTeiEncodePromptTemplate(), noteIdGroupIndex
+        );
       } else {
         await this.generateImageDescription(imageObj, settings, promptTemplate);
       }
@@ -345,6 +352,7 @@ export class GenerateDescriptionsComponent implements OnInit {
     settings: RequestSettings,
     transcriptionTemplate: string,
     teiTemplate: string,
+    noteIdGroupIndex: number | undefined,
     signal?: AbortSignal
   ): Promise<GenerationOutcome> {
     const useFilesApi = !!settings.model.supportsFilesApi;
@@ -368,7 +376,7 @@ export class GenerateDescriptionsComponent implements OnInit {
         outputTokens: (transcription.usage?.outputTokens ?? 0) + (encoding.usage?.outputTokens ?? 0)
       };
       const desc = this.buildDescription(
-        settings, encoding.text, usage, transcription.cost + encoding.cost, settings.language, true
+        settings, encoding.text, usage, transcription.cost + encoding.cost, settings.language, true, noteIdGroupIndex
       );
       this.commitDescription(imageObj, desc);
       return 'success';
@@ -395,7 +403,8 @@ export class GenerateDescriptionsComponent implements OnInit {
     this.batchResults.clear();
     this.cancelledBatchIds.clear();
 
-    const batches = this.chunkArray(images, settings.batchSize || 10).map((batchImages, index) => {
+    const imageBatches = this.chunkArray(images, settings.batchSize || 10);
+    const batches = imageBatches.map((batchImages, index) => {
       const batch: BatchResult = {
         id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${index}-${Math.random().toString(16).slice(2)}`,
         createdAt: new Date().toISOString(),
@@ -405,6 +414,7 @@ export class GenerateDescriptionsComponent implements OnInit {
         imageNames: batchImages.map(image => image.filename),
         modelId: settings.model.id,
         batchIndex: index + 1,
+        batchCount: imageBatches.length,
         batchSize: batchImages.length
       };
       this.batchResults.add(batch);
@@ -445,6 +455,9 @@ export class GenerateDescriptionsComponent implements OnInit {
   ): Promise<GenerationOutcome> {
     if (this.cancelledBatchIds.has(batch.id)) return 'cancelled';
 
+    const batches = this.batchResults.results();
+    const batchIndex = batch.batchIndex ?? batches.findIndex(result => result.id === batch.id) + 1;
+    const noteIdGroupIndex = (batch.batchCount ?? batches.length) > 1 && batchIndex > 0 ? batchIndex : undefined;
     const ctrl = new AbortController();
     const manual = !this.generatingAll();
     this.abortByBatchId.set(batch.id, ctrl);
@@ -464,7 +477,7 @@ export class GenerateDescriptionsComponent implements OnInit {
       this.batchResults.update(batch.id, {
         status: 'success',
         updatedAt: new Date().toISOString(),
-        teiBody: this.exportService.normaliseCharacters(res.text, true, settings),
+        teiBody: this.exportService.normaliseCharacters(res.text, true, settings, noteIdGroupIndex),
         inputTokens: (batch.inputTokens ?? 0) + (res.usage?.inputTokens ?? 0),
         outputTokens: (batch.outputTokens ?? 0) + (res.usage?.outputTokens ?? 0),
         cost: (batch.cost ?? 0) + res.cost
@@ -899,11 +912,12 @@ export class GenerateDescriptionsComponent implements OnInit {
     usage: AiUsage | undefined,
     cost: number,
     language?: LanguageCode,
-    teiEncoded?: boolean
+    teiEncoded?: boolean,
+    noteIdGroupIndex?: number
   ): DescriptionData {
     return {
       description: this.exportService.normaliseCharacters(
-        text, teiEncoded, settings
+        text, teiEncoded, settings, noteIdGroupIndex
       ),
       language,
       model: settings.model?.id ?? '',

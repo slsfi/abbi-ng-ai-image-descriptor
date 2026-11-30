@@ -800,6 +800,51 @@ describe('GenerateDescriptionsComponent', () => {
     expect(row(target).querySelector('code')!.textContent).toBe(expected);
   });
 
+  it.each([[1, 'ftn1'], [2, 'ftn2-1']] as const)(
+    'uses the image position when generating a row from a list of %i images', async (count, noteId) => {
+      const target = image();
+      // With two images, the target's position differs from its upload ID.
+      await showImages(...(count === 1 ? [target] : [image(), target]));
+      await enableTei();
+      ai.describeImagesFilesApi
+        .mockResolvedValueOnce({ text: 'Transcribed text' })
+        .mockResolvedValueOnce({ text: '<body><p><note place="foot">Note</note></p></body>' });
+
+      await component.generate(target);
+      await fixture.whenStable();
+
+      expect(row(target).querySelector('code')!.textContent)
+        .toBe('<p><note xml:id="' + noteId + '" place="foot">Note</note></p>');
+    }
+  );
+
+  it('uses input order for note IDs when per-image TEI requests finish out of order', async () => {
+    const first = image();
+    const second = image();
+    await showImages(first, second);
+    await enableTei();
+    component.parallelProcessing.set(2);
+    const firstEncoding = deferred<AiResult>();
+    const secondEncoding = deferred<AiResult>();
+    ai.describeImagesFilesApi
+      .mockResolvedValueOnce({ text: 'First transcription' })
+      .mockResolvedValueOnce({ text: 'Second transcription' })
+      .mockReturnValueOnce(firstEncoding.promise)
+      .mockReturnValueOnce(secondEncoding.promise);
+
+    const generating = component.generateAll();
+    await vi.waitFor(() => expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(4));
+    const text = '<body><p><note place="foot">Footnote</note><note place="end">Endnote</note></p></body>';
+    secondEncoding.resolve({ text });
+    await vi.waitFor(() => expect(second.descriptions[0]?.description)
+      .toBe('<p><note xml:id="ftn2-1" place="foot">Footnote</note><note xml:id="ftn2-2" place="end">Endnote</note></p>'));
+    firstEncoding.resolve({ text });
+    await generating;
+    await fixture.whenStable();
+    expect(first.descriptions[0].description)
+      .toBe('<p><note xml:id="ftn1-1" place="foot">Footnote</note><note xml:id="ftn1-2" place="end">Endnote</note></p>');
+  });
+
   it.each(['description', 'image'])('discards pending highlighting when the %s is removed before rendering', async removed => {
     const target = image();
     await showImages(target);
@@ -897,6 +942,26 @@ describe('GenerateDescriptionsComponent', () => {
       ? '<p><lb/>First line\n<lb/>hyphen-\n<lb/>ated word</p>'
       : '<p><lb break="line"/>First line\n<lb break="line"/>hyphen-\n<lb break="word"/>ated word</p>');
   });
+
+  it.each([[2, ['ftn1']], [1, ['ftn1-1', 'ftn2-1']]] as const)(
+    'uses the original batch positions for note IDs with a batch size of %i', async (batchSize, noteIds) => {
+      await showCompletedBatches();
+      settings.updateBatchSize(batchSize);
+      ai.describeImagesFilesApi.mockResolvedValue({
+        text: '<body><p><note n="*" xml:id="old" place="end">Endnote</note></p></body>'
+      });
+
+      await component.generateAll();
+      const batches = component.batchResults.results();
+      const expected = noteIds.map(id => '<p><note xml:id="' + id + '" n="*" place="end">Endnote</note></p>');
+      expect(batches.map(batch => batch.teiBody)).toEqual(expected);
+
+      const lastBatch = batches.at(-1)!;
+      if (batches.length > 1) component.batchResults.remove(batches[0].id);
+      await component.transcribeAndTeiEncodeBatch(lastBatch);
+      expect(component.batchResults.results()[0].teiBody).toBe(expected.at(-1));
+    }
+  );
 
   it('cancels active and queued batches immediately and ignores late results', async () => {
     const first = image();

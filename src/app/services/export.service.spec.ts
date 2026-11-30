@@ -77,8 +77,35 @@ describe('ExportService', () => {
       insertSwedishNoBreakSpaces: false,
       repairParagraphBreaksAcrossPages: false,
       encodeLineBreakTypes: false,
-      stripShortPlainItalicHiTags: false
+      stripShortPlainItalicHiTags: false,
+      addNoteIds: false
     })).toBe('<p>hyphen-\n<lb/>ated word; a ¬ b</p>');
+  });
+
+  it('assigns IDs by default in order to footnotes and endnotes while preserving their other attributes', () => {
+    const comment = '<!-- Example:<note place="foot"/> -->';
+    const cdata = '<![CDATA[<note place="end"/>]]>';
+    const instruction = '<?example tag:<note place="foot"/> ?>';
+    const input = '<p>' + comment + cdata + instruction +
+      '<note place="margin" xml:id="margin">Marginal note</note>' +
+      '<note data-place="foot" rend="place=\'end\'">Unplaced note</note>' +
+      '<note n="*" xml:id="old"\n place = \'foot\' rend="a > b; xml:id=\'example\'">Footnote</note>' +
+      '<note place="end" n="iv" id="local"/></p>';
+
+    const output = service.normaliseCharacters(input, true, {}, 2);
+    expect(output).toBe('<p>' + comment + cdata + instruction +
+      '<note place="margin" xml:id="margin">Marginal note</note>' +
+      '<note data-place="foot" rend="place=\'end\'">Unplaced note</note>' +
+      '<note xml:id="ftn2-1" n="*"\nplace = \'foot\' rend="a &gt; b; xml:id=\'example\'">Footnote</note>' +
+      '<note xml:id="ftn2-2" place="end" n="iv" id="local"/></p>');
+  });
+
+  it('preserves existing note IDs when disabled and skips assigning them in plain text', () => {
+    const input = '<p><note place="foot" xml:id="original">Footnote</note><note place="end">Endnote</note></p>';
+
+    expect(service.normaliseCharacters(input, true, { addNoteIds: false })).toBe(input);
+    expect(service.normaliseCharacters(input, false, { addNoteIds: true }))
+      .toBe(service.normaliseCharacters(input, false));
   });
 
   it('encodes ordinary and hyphenated TEI line breaks by default', () => {
@@ -242,7 +269,7 @@ describe('ExportService', () => {
   it('keeps hi italics tags when they contain nested tags', () => {
     const input = '<p><hi rend="italics">obs.<note place="foot">1</note></hi></p>';
 
-    expect(service.normaliseCharacters(input, true)).toBe(input);
+    expect(service.normaliseCharacters(input, true, { addNoteIds: false })).toBe(input);
   });
 
   it.each([true, false])('preserves short italic highlighting when disabled independently of line break encoding (%s)', encode => {
@@ -267,7 +294,7 @@ describe('ExportService', () => {
 <pb n="32"/>
 <p rend="noIndent">fortsÃ¤ttning pÃ¥ nÃ¤sta sida</p>`;
 
-    expect(service.normaliseCharacters(input, true)).toBe(input);
+    expect(service.normaliseCharacters(input, true, { addNoteIds: false })).toBe(input);
   });
 
   it.each(['txt', 'txt-zip', 'csv', 'tab', 'tei-xml', 'tei-xml-lb', 'docx', 'docx-table'])(
