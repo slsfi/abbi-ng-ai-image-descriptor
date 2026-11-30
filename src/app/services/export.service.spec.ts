@@ -35,22 +35,37 @@ describe('ExportService', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it.each([false, true])('makes character substitutions optional while retaining basic cleanup (TEI: %s)', teiEncoded => {
-    const input = `  "It's" ´ - — soft\u00ADhyphen 1/2 unit . . . o. s. v. & text\r\nhyphen¬\r\nated  `;
+  it.each([false, true])('normalises characters with all typography switches off (TEI: %s)', teiEncoded => {
+    const input = `  "It's"\u00A0´ - — soft\u00ADhyphen 1/2 unit . . . o. s. v. & text\r\nhyphen¬\r\nated  `;
 
     expect(service.normaliseCharacters(input, teiEncoded)).toBe(
       '”It’s” ’ – – softhyphen ½ unit .\u00A0.\u00A0. o.\u00A0s.\u00A0v. &amp; text\nhyphen-\nated'
     );
-    expect(service.normaliseCharacters(input, teiEncoded, { normaliseCharacters: false })).toBe(
-      `"It's" ´ - — soft\u00ADhyphen 1/2 unit . . . o. s. v. &amp; text\nhyphen-\nated`
-    );
+    expect(service.normaliseCharacters(input, teiEncoded, {
+      normaliseHyphensToEnDashes: false,
+      normaliseEmDashesToEnDashes: false,
+      replaceLikelyFractions: false,
+      insertSwedishNoBreakSpaces: false
+    })).toBe('”It’s” ’ - — softhyphen 1/2 unit . . . o. s. v. &amp; text\nhyphen-\nated');
+  });
+
+  it.each([
+    ['normaliseHyphensToEnDashes', 'A - B — C', 'A - B – C'],
+    ['normaliseEmDashesToEnDashes', 'A - B — C', 'A – B — C'],
+    ['replaceLikelyFractions', 'A - B 1/2 cup', 'A – B 1/2 cup'],
+    ['insertSwedishNoBreakSpaces', 'A - B . . . o. s. v.', 'A – B . . . o. s. v.']
+  ] as const)('can disable %s independently', (setting, input, expected) => {
+    expect(service.normaliseCharacters(input, false, { [setting]: false })).toBe(expected);
   });
 
   it('keeps correcting not signs at line endings with all optional postprocessing disabled', () => {
     const input = '<body><p>hyphen¬\r\n<lb/>ated word; a ¬ b</p></body>';
 
     expect(service.normaliseCharacters(input, true, {
-      normaliseCharacters: false,
+      normaliseHyphensToEnDashes: false,
+      normaliseEmDashesToEnDashes: false,
+      replaceLikelyFractions: false,
+      insertSwedishNoBreakSpaces: false,
       repairParagraphBreaksAcrossPages: false,
       encodeLineBreakTypes: false,
       stripShortPlainItalicHiTags: false
@@ -65,13 +80,12 @@ describe('ExportService', () => {
     );
   });
 
-  it.each([false, true])('normalises no-break spaces before space-sensitive replacements only when enabled (TEI: %s)', teiEncoded => {
+  it.each([false, true])('normalises no-break spaces before space-sensitive replacements (TEI: %s)', teiEncoded => {
     const input = 'A\u00A0-\u00A0B; value\u00A01/2\u00A0unit; date\u00A01/2\u00A01900; .\u00A0.\u00A0. o.\u00A0s.\u00A0v.';
 
     expect(service.normaliseCharacters(input, teiEncoded)).toBe(
       'A – B; value ½ unit; date 1/2 1900; .\u00A0.\u00A0. o.\u00A0s.\u00A0v.'
     );
-    expect(service.normaliseCharacters(input, teiEncoded, { normaliseCharacters: false })).toBe(input);
   });
 
   it.each([
@@ -144,7 +158,6 @@ describe('ExportService', () => {
     const input = `He said "don't"; 1 < 2 'yes' > 0.`;
 
     expect(service.normaliseCharacters(input)).toBe('He said ”don’t”; 1 < 2 ’yes’ > 0.');
-    expect(service.normaliseCharacters(input, false, { normaliseCharacters: false })).toBe(input);
   });
 
   it('preserves quotes in TEI attributes, comments and CDATA before removing code fences and body wrappers', () => {
@@ -249,20 +262,18 @@ describe('ExportService', () => {
   });
 
   it.each(['txt', 'txt-zip', 'csv', 'tab', 'tei-xml', 'tei-xml-lb', 'docx', 'docx-table'])(
-    'exports %s using each active result’s character setting, including the default for older results', async format => {
+    'normalises straight quotes in %s exports of the active result', async format => {
       const download = vi.spyOn(service as any, 'initiateDownload').mockImplementation(() => {});
-      const images: ImageData[] = [false, true, undefined].map((normaliseCharacters, index) => {
-        const active: DescriptionData = {
-          description: `Result ${index}: "It's" — 1/2 unit`, normaliseCharacters,
-          model: 'test', inputTokens: 0, outputTokens: 0, cost: 0
-        };
-        return {
-          id: index, filename: `image-${index}.png`, uploadKey: `upload-${index}`, base64Image: '', height: 1, width: 1,
-          descriptions: [{ ...active, description: 'Inactive result' }, active],
-          activeDescriptionIndex: 1, generating: false
-        };
-      });
-      TestBed.inject(ImageListService).imageList.push(...images);
+      const active: DescriptionData = {
+        description: `Result: "It's" — 1/2 unit`,
+        model: 'test', inputTokens: 0, outputTokens: 0, cost: 0
+      };
+      const image: ImageData = {
+        id: 0, filename: 'image.png', uploadKey: 'upload-0', base64Image: '', height: 1, width: 1,
+        descriptions: [{ ...active, description: 'Inactive result' }, active],
+        activeDescriptionIndex: 1, generating: false
+      };
+      TestBed.inject(ImageListService).imageList.push(image);
 
       service.exportImageListToFile(format, 'results');
       await vi.waitFor(() => expect(download).toHaveBeenCalledOnce());
@@ -284,11 +295,9 @@ describe('ExportService', () => {
         text = text.replaceAll('""', '"');
       }
 
-      expect(text).toContain(`Result 0: "It's" — 1/2 unit`);
-      expect(text).toContain('Result 1: ”It’s” — 1/2 unit');
-      expect(text).toContain('Result 2: ”It’s” — 1/2 unit');
+      expect(text).toContain('Result: ”It’s” — 1/2 unit');
       expect(text).not.toContain('Inactive result');
-      expect(images[1].descriptions[1].description).toBe(`Result 1: "It's" — 1/2 unit`);
+      expect(active.description).toBe(`Result: "It's" — 1/2 unit`);
     }
   );
 });

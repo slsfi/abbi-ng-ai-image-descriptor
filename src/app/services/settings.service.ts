@@ -28,7 +28,10 @@ export class SettingsService {
   readonly selectedReasoningEffort = signal<OpenAiReasoningEffort | null>(null);
   readonly selectedThinkingLevel = signal<GeminiThinkingLevel | null>(null);
   readonly teiEncode = signal<boolean>(false);
-  readonly normaliseCharacters = signal<boolean>(true);
+  readonly normaliseHyphensToEnDashes = signal<boolean>(true);
+  readonly normaliseEmDashesToEnDashes = signal<boolean>(true);
+  readonly replaceLikelyFractions = signal<boolean>(true);
+  readonly insertSwedishNoBreakSpaces = signal<boolean>(true);
   readonly repairParagraphBreaksAcrossPages = signal<boolean>(true);
   readonly encodeLineBreakTypes = signal<boolean>(true);
   readonly stripShortPlainItalicHiTags = signal<boolean>(true);
@@ -180,7 +183,10 @@ export class SettingsService {
       promptVariant: this.selectedVariant(),
       includeFilename: this.includeFilename(),
       teiEncode: this.teiEncode(),
-      normaliseCharacters: this.normaliseCharacters(),
+      normaliseHyphensToEnDashes: this.normaliseHyphensToEnDashes(),
+      normaliseEmDashesToEnDashes: this.normaliseEmDashesToEnDashes(),
+      replaceLikelyFractions: this.replaceLikelyFractions(),
+      insertSwedishNoBreakSpaces: this.insertSwedishNoBreakSpaces(),
       repairParagraphBreaksAcrossPages: this.repairParagraphBreaksAcrossPages(),
       encodeLineBreakTypes: this.encodeLineBreakTypes(),
       stripShortPlainItalicHiTags: this.stripShortPlainItalicHiTags(),
@@ -234,10 +240,6 @@ export class SettingsService {
 
   updateEncodeLineBreakTypes(value: boolean) {
     this.encodeLineBreakTypes.set(value);
-  }
-
-  updateNormaliseCharacters(value: boolean) {
-    this.normaliseCharacters.set(value);
   }
 
   updateRepairParagraphBreaksAcrossPages(value: boolean) {

@@ -581,7 +581,7 @@ export class ExportService {
       text = text.trim();
       text = this.extractBody(text);
       text = text.trim();
-    } else if (description?.normaliseCharacters ?? true) {
+    } else {
       // Replace straight quotation characters
       text = text.replaceAll("'", '’');
       text = text.replaceAll('"', '”');
@@ -623,7 +623,10 @@ export class ExportService {
     s: string,
     teiEncoded: boolean = false,
     {
-      normaliseCharacters = true,
+      normaliseHyphensToEnDashes = true,
+      normaliseEmDashesToEnDashes = true,
+      replaceLikelyFractions = true,
+      insertSwedishNoBreakSpaces = true,
       repairParagraphBreaksAcrossPages = true,
       encodeLineBreakTypes = true,
       stripShortPlainItalicHiTags = true
@@ -632,32 +635,35 @@ export class ExportService {
     // Remove all carriage returns
     let text = s.replaceAll('\r', '');
 
-    if (normaliseCharacters) {
-      // Replace no-break spaces before later matches that require ordinary spaces.
-      text = text.replaceAll('\u00A0', ' ');
-      // Remove soft hyphen (U+00AD; &shy;)
-      text = text.replaceAll('\u00AD', '');
-    }
+    // Replace no-break spaces before later matches that require ordinary spaces.
+    text = text.replaceAll('\u00A0', ' ');
+    // Remove soft hyphen (U+00AD; &shy;)
+    text = text.replaceAll('\u00AD', '');
 
-    // Correct the transcription artifact regardless of character normalisation.
+    // Correct a transcription artifact at line endings.
     text = text.replaceAll('¬\n', '-\n');
     // Entity encoding
     text = text.replaceAll('& ', '&amp; ');
 
-    if (normaliseCharacters) {
+    if (normaliseHyphensToEnDashes) {
       // Replace hyphens with dashes when surrounded by combinations of space and newline
       text = text.replaceAll(' -\n', ' –\n');
       text = text.replaceAll('\n- ', '\n– ');
       text = text.replaceAll(' - ', ' – ');
+    }
+
+    if (normaliseEmDashesToEnDashes) {
       // Replace em dash with en dash
       text = text.replaceAll('—', '–');
+    }
 
-      // Replace straight quotation marks outside tags (' and "" to ’ and ”, respectively),
-      // preserving XML markup in TEI responses.
-      text = this.replaceStraightQuotes(text, teiEncoded);
-      // Replace apostrophe-like characters
-      text = text.replaceAll('´', '’');
+    // Replace straight quotation marks outside tags (' and "" to ’ and ”, respectively),
+    // preserving XML markup in TEI responses.
+    text = this.replaceStraightQuotes(text, teiEncoded);
+    // Replace apostrophe-like characters
+    text = text.replaceAll('´', '’');
 
+    if (replaceLikelyFractions) {
       // Replace fractions (avoid when followed by a 2-, 3-, or 4-digit "year")
       text = text.replace(/ 1\/2 (?!\d{2,4})/g, ' ½ ');
       text = text.replace(/ 1\/3 (?!\d{2,4})/g, ' ⅓ ');
@@ -677,7 +683,9 @@ export class ExportService {
       text = text.replace(/ 7\/8 (?!\d{2,4})/g, ' ⅞ ');
       text = text.replace(/ 1\/9 (?!\d{2,4})/g, ' ⅑ ');
       text = text.replace(/ 1\/10 (?!\d{2,4})/g, ' ⅒ ');
+    }
 
+    if (insertSwedishNoBreakSpaces) {
       // Insert no-break spaces as customary in Swedish typography
       text = text.replaceAll('. . .', '. . .');
       text = text.replaceAll('o. s. v.', 'o. s. v.');
