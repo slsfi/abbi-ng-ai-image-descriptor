@@ -26,5 +26,6 @@ export interface BatchResult {
   // UI details
   modelId?: string;
   batchIndex?: number;        // e.g. 1 of N
+  batchCount?: number;        // total batches in the original run, used when regenerating
   batchSize?: number;         // actual size for this batch
 }

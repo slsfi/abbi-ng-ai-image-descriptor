@@ -35,6 +35,7 @@ export class SettingsService {
   readonly repairParagraphBreaksAcrossPages = signal<boolean>(true);
   readonly encodeLineBreakTypes = signal<boolean>(true);
   readonly stripShortPlainItalicHiTags = signal<boolean>(true);
+  readonly addNoteIds = signal<boolean>(true);
 
   readonly batchSizeMin = signal<number>(BATCH_SIZE_MIN);
   readonly batchSizeMax = signal<number>(BATCH_SIZE_MAX);
@@ -190,6 +191,7 @@ export class SettingsService {
       repairParagraphBreaksAcrossPages: this.repairParagraphBreaksAcrossPages(),
       encodeLineBreakTypes: this.encodeLineBreakTypes(),
       stripShortPlainItalicHiTags: this.stripShortPlainItalicHiTags(),
+      addNoteIds: this.addNoteIds(),
       batchSize: this.batchSize(),
     };
   }
