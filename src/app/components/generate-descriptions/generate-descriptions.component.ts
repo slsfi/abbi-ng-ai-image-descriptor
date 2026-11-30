@@ -1,6 +1,6 @@
 import {
   Component, DestroyRef, ElementRef, OnInit,
-  afterRenderEffect, computed, effect, inject, signal, viewChild, viewChildren
+  afterRenderEffect, computed, effect, inject, linkedSignal, signal, viewChild, viewChildren
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AsyncPipe, NgTemplateOutlet } from '@angular/common';
@@ -40,6 +40,8 @@ import { ImageData } from '../../types/image-data.types';
 import { AiResult, AiUsage } from '../../types/ai.types';
 import { RequestSettings } from '../../types/settings.types';
 import { LanguageCode } from '../../../assets/config/prompts';
+
+export const MAX_PARALLEL_PROCESSING = 10;
 
 type GenerationOutcome = 'success' | 'error' | 'cancelled';
 type BulkRun = {
@@ -90,7 +92,18 @@ export class GenerateDescriptionsComponent implements OnInit {
   readonly exporting = signal(false);
   readonly generating = signal(false);
   readonly generatingAll = signal(false);
-  readonly parallelProcessing = signal(1);
+  private readonly imageCount = signal(0);
+  readonly parallelProcessingMax = computed(() => {
+    const imageCount = this.imageCount();
+    const jobCount = this.settings.selectedTaskType() === 'transcriptionBatchTei'
+      ? Math.ceil(imageCount / (this.settings.batchSize() || 10))
+      : imageCount;
+    return Math.max(1, Math.min(MAX_PARALLEL_PROCESSING, jobCount));
+  });
+  readonly parallelProcessing = linkedSignal<number, number>({
+    source: this.parallelProcessingMax,
+    computation: (maximum, previous) => Math.min(previous?.value ?? 1, maximum)
+  });
   readonly parallelProcessingTooltip = computed(() => {
     switch (this.settings.selectedTaskType()) {
       case 'altText':
@@ -163,6 +176,7 @@ export class GenerateDescriptionsComponent implements OnInit {
       takeUntilDestroyed(this.destroyRef)
     ).subscribe(
       (imageList: ImageData[]) => {
+        this.imageCount.set(imageList.length);
         this.matTableDataSource.data = imageList;
         // Discard requests for descriptions removed before their code rendered.
         this.needsHighlight.update(pending => {

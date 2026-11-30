@@ -7,7 +7,7 @@ import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipHarness } from '@angular/material/tooltip/testing';
 import { Subject } from 'rxjs';
 
-import { GenerateDescriptionsComponent } from './generate-descriptions.component';
+import { GenerateDescriptionsComponent, MAX_PARALLEL_PROCESSING } from './generate-descriptions.component';
 import Prism from '../../utils/prism';
 import { AiService } from '../../services/ai.service';
 import { CostService } from '../../services/cost.service';
@@ -336,31 +336,66 @@ describe('GenerateDescriptionsComponent', () => {
     await expectTooltip('TEI transcription batches to process at once');
   });
 
+  it('caps parallel processing by the available images or batches as they change', async () => {
+    const images = Array.from({ length: 7 }, () => image());
+    await showImages(...images);
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const imageSlider = await loader.getHarness(MatSliderHarness);
+    const imageThumb = await imageSlider.getEndThumb();
+    expect(await imageSlider.getMaxValue()).toBe(7);
+    await imageThumb.setValue(7);
+
+    await showImages(...images.slice(0, 5));
+    expect(await imageSlider.getMaxValue()).toBe(5);
+    expect(await imageThumb.getValue()).toBe(5);
+
+    settings.updateSelectedTaskType('transcriptionBatchTei');
+    settings.updateBatchSize(2);
+    await fixture.whenStable();
+    const batchSlider = await loader.getHarness(MatSliderHarness);
+    const batchThumb = await batchSlider.getEndThumb();
+    expect(await batchSlider.getMaxValue()).toBe(3);
+    expect(await batchThumb.getValue()).toBe(3);
+
+    settings.updateBatchSize(5);
+    await fixture.whenStable();
+    expect(await batchSlider.getMaxValue()).toBe(1);
+    expect(await batchThumb.getValue()).toBe(1);
+    expect(await batchThumb.isDisabled()).toBe(true);
+
+    settings.updateBatchSize(2);
+    await fixture.whenStable();
+    expect(await batchSlider.getMaxValue()).toBe(3);
+    expect(await batchThumb.getValue()).toBe(1);
+    expect(await batchThumb.isDisabled()).toBe(false);
+  });
+
   it('uses the selected limit and refills a slot when an image finishes out of order', async () => {
-    const images = Array.from({ length: 11 }, () => image());
+    const images = Array.from({ length: MAX_PARALLEL_PROCESSING + 1 }, () => image());
     await showImages(...images);
     const slider = await TestbedHarnessEnvironment.loader(fixture).getHarness(MatSliderHarness);
     const thumb = await slider.getEndThumb();
     expect(await thumb.getValue()).toBe(1);
     expect(await slider.getMinValue()).toBe(1);
-    expect(await slider.getMaxValue()).toBe(10);
+    expect(await slider.getMaxValue()).toBe(MAX_PARALLEL_PROCESSING);
     expect(await slider.getStep()).toBe(1);
-    await thumb.setValue(10);
-    expect(fixture.nativeElement.querySelector('.parallel-processing-value').textContent.trim()).toBe('10');
+    await thumb.setValue(MAX_PARALLEL_PROCESSING);
+    expect(fixture.nativeElement.querySelector('.parallel-processing-value').textContent.trim())
+      .toBe(`${MAX_PARALLEL_PROCESSING} images`);
 
     const requests = images.map(() => deferred<AiResult>());
     for (const request of requests) ai.describeImage.mockReturnValueOnce(request.promise);
     const run = component.generateAll();
-    expect(ai.describeImage).toHaveBeenCalledTimes(10);
+    expect(ai.describeImage).toHaveBeenCalledTimes(MAX_PARALLEL_PROCESSING);
     expect(await thumb.isDisabled()).toBe(true);
-    expect(snackBar.open.mock.lastCall?.[0]).toBe('0/11 images processed, 10 active');
+    expect(snackBar.open.mock.lastCall?.[0]).toBe(`0/${images.length} images processed, ${MAX_PARALLEL_PROCESSING} active`);
 
     requests[1].resolve({ text: 'Second result' });
-    await vi.waitFor(() => expect(ai.describeImage).toHaveBeenCalledTimes(11));
+    await vi.waitFor(() => expect(ai.describeImage).toHaveBeenCalledTimes(images.length));
     await fixture.whenStable();
     expectText(images[1], 'Second result', 13);
     expect(row(images[0]).querySelector('mat-spinner')).not.toBeNull();
-    expect(snackBar.open.mock.lastCall?.[0]).toBe('1/11 images processed, 10 active');
+    expect(snackBar.open.mock.lastCall?.[0]).toBe(`1/${images.length} images processed, ${MAX_PARALLEL_PROCESSING} active`);
 
     const results = images.map((_, index) => `Image ${index + 1}`);
     results[1] = 'Second result';

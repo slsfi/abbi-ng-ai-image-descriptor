@@ -25,6 +25,10 @@
 .generation-controls {
   flex-wrap: wrap;
 
+  > button {
+    margin-top: -0.75rem;
+  }
+
   .parallel-processing {
     display: flex;
     flex-direction: column;

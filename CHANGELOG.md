@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - Edit description dialog: a button for rotating the image preview 90° clockwise on each click.
-- A parallel processing slider for bulk generation. Choose how many images or TEI batches to process at a time, from 1 to 10. The default is 1.
+- A parallel processing slider for bulk generation. The slider adapts to the number of images or TEI batches available and defaults to 1.
 
 ### Changed
 

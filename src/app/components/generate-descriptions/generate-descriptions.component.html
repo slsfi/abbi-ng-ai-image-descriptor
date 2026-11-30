@@ -5,32 +5,6 @@
 @let generatingAll = this.generatingAll();
 @let exporting = this.exporting();
 
-<ng-template #parallelProcessingSlider>
-  <div class="parallel-processing">
-    <div class="parallel-processing-label">
-      <label for="parallel-processing">Parallel processing:</label>
-      <span class="parallel-processing-value">{{ parallelProcessing() }}</span>
-    </div>
-    <mat-slider
-      [min]="1"
-      [max]="10"
-      [step]="1"
-      [discrete]="true"
-      [showTickMarks]="true"
-      [disabled]="generating"
-      [matTooltip]="parallelProcessingTooltip()"
-    >
-      <input matSliderThumb
-        id="parallel-processing"
-        aria-describedby="parallel-processing-description"
-        [value]="parallelProcessing()"
-        (valueChange)="parallelProcessing.set($event)"
-      >
-    </mat-slider>
-    <span id="parallel-processing-description" hidden>{{ parallelProcessingTooltip() }}</span>
-  </div>
-</ng-template>
-
 @if (imageList.length == 0) {
   <p class="no-images">No images. Go back to the previous step to add some!</p>
 } @else {
@@ -43,7 +17,7 @@
           (click)="generateAll()"
           [disabled]="generating || generatingAll"
         >Generate TEI transcriptions ({{ imageList.length }} {{ (imageList.length > 1) ? 'images' : 'image' }})</button>
-        <ng-container [ngTemplateOutlet]="parallelProcessingSlider"></ng-container>
+        <ng-container [ngTemplateOutlet]="parallelProcessingSlider"/>
       </div>
 
       <div class="buttons-row">
@@ -75,7 +49,7 @@
           (click)="generateAll()"
           [disabled]="generating"
         >Generate all ({{ imageList.length }} {{ (imageList.length > 1) ? 'images' : 'image' }})</button>
-        <ng-container [ngTemplateOutlet]="parallelProcessingSlider"></ng-container>
+        <ng-container [ngTemplateOutlet]="parallelProcessingSlider"/>
       </div>
       <div class="buttons-row">
         <button matButton="outlined"
@@ -222,3 +196,30 @@
 
   }
 }
+
+<ng-template #parallelProcessingSlider>
+  @let maximum = parallelProcessingMax();
+  <div class="parallel-processing">
+    <div class="parallel-processing-label">
+      <label for="parallel-processing">Parallel processing:</label>
+      <span class="parallel-processing-value">{{ parallelProcessing() }} {{ parallelProcessing() > 1 ? (selectedTaskType === 'transcriptionBatchTei' ? 'batches' : 'images') : (selectedTaskType === 'transcriptionBatchTei' ? 'batch' : 'image') }}</span>
+    </div>
+    <mat-slider
+      [min]="1"
+      [max]="maximum"
+      [step]="1"
+      [discrete]="true"
+      [showTickMarks]="maximum > 1"
+      [disabled]="generating || maximum === 1"
+      [matTooltip]="parallelProcessingTooltip()"
+    >
+      <input matSliderThumb
+        id="parallel-processing"
+        aria-describedby="parallel-processing-description"
+        [value]="parallelProcessing()"
+        (valueChange)="parallelProcessing.set($event)"
+      >
+    </mat-slider>
+    <span id="parallel-processing-description" hidden>{{ parallelProcessingTooltip() }}</span>
+  </div>
+</ng-template>
