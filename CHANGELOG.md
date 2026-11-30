@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 - Edit description dialog: a button for rotating the image preview 90° clockwise on each click.
 - A parallel processing slider for bulk generation. The slider adapts to the number of images or TEI batches available and defaults to 1.
+- A reset button for the session API cost estimate. The button is disabled at zero, and its tooltip remains available.
 
 ### Changed
 

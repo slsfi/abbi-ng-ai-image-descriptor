@@ -6,7 +6,7 @@ import { AsyncPipe, DecimalPipe } from '@angular/common';
 import { FormControlStatus, FormGroup } from '@angular/forms';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { MatButtonModule } from '@angular/material/button';
-import { MatIconRegistry } from '@angular/material/icon';
+import { MatIcon, MatIconRegistry } from '@angular/material/icon';
 import { MatStepperModule, StepperOrientation } from '@angular/material/stepper';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { map, Observable, Subscription } from 'rxjs';
@@ -31,6 +31,7 @@ import { ModelProvider } from '../assets/config/models';
     AsyncPipe,
     DecimalPipe,
     MatButtonModule,
+    MatIcon,
     MatStepperModule,
     MatTooltipModule,
     AddImagesComponent,
@@ -84,6 +85,11 @@ export class AppComponent implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.apiKeyStatusSubscr?.unsubscribe();
+  }
+
+  resetSessionCost(): void {
+    if (this.costService.cumulativeCost() === 0) return;
+    this.costService.resetCost();
   }
 
   onProviderChanged(provider: ModelProvider) {

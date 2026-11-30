@@ -59,9 +59,21 @@
           <span class="run-context-detail">Customised prompt</span>
         }
       </div>
-      <div class="run-context-cost" matTooltip="Estimated API cost (US dollars) since this app page was opened. Resets when you refresh the page.">
-        <span class="run-context-label">Session API cost:</span>
-        <span class="run-context-value">${{ costService.cumulativeCost() | number:'1.2-3' }}</span>
+      <div class="run-context-cost">
+        <div class="run-context-cost-summary" matTooltip="Estimated API cost (US dollars) since this page was opened or the total was last reset.">
+          <span class="run-context-label">Session API cost:</span>
+          <span class="run-context-value">${{ costService.cumulativeCost() | number:'1.2-3' }}</span>
+        </div>
+        <button matIconButton type="button"
+          class="run-context-cost-reset"
+          disabledInteractive
+          [disabled]="costService.cumulativeCost() === 0"
+          matTooltip="Reset the session API cost estimate to $0.00"
+          aria-label="Reset session API cost"
+          (click)="resetSessionCost()"
+        >
+          <mat-icon>restart_alt</mat-icon>
+        </button>
       </div>
     </section>
 
