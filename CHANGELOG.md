@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - A reset button for the session API cost estimate. The button is disabled at zero, and its tooltip remains available.
 - A postprocessing setting, enabled by default, that adds or replaces `xml:id` on footnotes and endnotes in per-image and batched TEI transcription. Note numbering starts at 1 for each image or batch. IDs use `ftn1` for the first note in a single image or batch, and include the 1-based image or batch position when there are several (for example, `ftn2-1`).
 - A postprocessing setting, enabled by default, that wraps a `<del>` followed by an `<add>` in `<subst>` for per-image and batched TEI transcription. The two elements must be adjacent or separated by one ordinary space, which is removed when wrapping.
+- New screenshots of the app to README.md.
 
 ### Changed
 

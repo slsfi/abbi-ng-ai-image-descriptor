@@ -19,11 +19,19 @@ Author: Sebastian Köhler (2024)
 
 <hr>
 
-## Screenshot of the app
+## Screenshots of the app
 
-<img src="docs/images/abbi-screenshot.jpg" alt="Screenshot of the app.">
+### Alt text generation
+
+<img src="docs/images/abbi-alt-text-screenshot.png" alt="Screenshot of the app when generating alt text.">
 
 Images in the screenshot: Library of Congress public domain.
+
+### Transcription and TEI-encoding (non-batch mode)
+
+<img src="docs/images/abbi-tei-transcription-screenshot.png" alt="Screenshot of the app when transcribing handwritten text and TEI-encoding it.">
+
+Images in the screenshot: Zacharias Topelius Skrifter, SLS.
 
 <hr>
 
