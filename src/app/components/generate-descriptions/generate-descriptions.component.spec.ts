@@ -1,10 +1,13 @@
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatSliderHarness } from '@angular/material/slider/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatTooltipHarness } from '@angular/material/tooltip/testing';
 import { Subject } from 'rxjs';
 
-import { GenerateDescriptionsComponent } from './generate-descriptions.component';
+import { GenerateDescriptionsComponent, MAX_PARALLEL_PROCESSING } from './generate-descriptions.component';
 import Prism from '../../utils/prism';
 import { AiService } from '../../services/ai.service';
 import { CostService } from '../../services/cost.service';
@@ -30,7 +33,7 @@ describe('GenerateDescriptionsComponent', () => {
   const snackActions: Subject<void>[] = [];
   const snackDismissals: Subject<void>[] = [];
   const snackBar = {
-    open: vi.fn((_message: string) => {
+    open: vi.fn((_message: string, _action?: string) => {
       const action = new Subject<void>();
       const dismissed = new Subject<void>();
       snackActions.push(action);
@@ -311,6 +314,98 @@ describe('GenerateDescriptionsComponent', () => {
     expect(row(first).querySelectorAll('td')[2].textContent).toContain('Regenerate');
   });
 
+  it('updates the parallel processing tooltip for the task and TEI setting', async () => {
+    await showImages(image());
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const expectTooltip = async (text: string) => {
+      const tooltip = await loader.getHarness(MatTooltipHarness.with({ selector: 'mat-slider' }));
+      await tooltip.show();
+      await vi.waitFor(async () => expect(await tooltip.getTooltipText()).toContain(text));
+      await tooltip.hide();
+    };
+
+    await expectTooltip('images to generate alt text for at once');
+    settings.updateSelectedTaskType('transcription');
+    await fixture.whenStable();
+    await expectTooltip('images to transcribe at once');
+    settings.teiEncode.set(true);
+    await fixture.whenStable();
+    await expectTooltip('Maximum number of images to transcribe and encode as TEI at once.');
+    settings.updateSelectedTaskType('transcriptionBatchTei');
+    await fixture.whenStable();
+    await expectTooltip('TEI transcription batches to process at once');
+  });
+
+  it('caps parallel processing by the available images or batches as they change', async () => {
+    const images = Array.from({ length: 7 }, () => image());
+    await showImages(...images);
+    const loader = TestbedHarnessEnvironment.loader(fixture);
+    const imageSlider = await loader.getHarness(MatSliderHarness);
+    const imageThumb = await imageSlider.getEndThumb();
+    expect(await imageSlider.getMaxValue()).toBe(7);
+    await imageThumb.setValue(7);
+
+    await showImages(...images.slice(0, 5));
+    expect(await imageSlider.getMaxValue()).toBe(5);
+    expect(await imageThumb.getValue()).toBe(5);
+
+    settings.updateSelectedTaskType('transcriptionBatchTei');
+    settings.updateBatchSize(2);
+    await fixture.whenStable();
+    const batchSlider = await loader.getHarness(MatSliderHarness);
+    const batchThumb = await batchSlider.getEndThumb();
+    expect(await batchSlider.getMaxValue()).toBe(3);
+    expect(await batchThumb.getValue()).toBe(3);
+
+    settings.updateBatchSize(5);
+    await fixture.whenStable();
+    expect(await batchSlider.getMaxValue()).toBe(1);
+    expect(await batchThumb.getValue()).toBe(1);
+    expect(await batchThumb.isDisabled()).toBe(true);
+
+    settings.updateBatchSize(2);
+    await fixture.whenStable();
+    expect(await batchSlider.getMaxValue()).toBe(3);
+    expect(await batchThumb.getValue()).toBe(1);
+    expect(await batchThumb.isDisabled()).toBe(false);
+  });
+
+  it('uses the selected limit and refills a slot when an image finishes out of order', async () => {
+    const images = Array.from({ length: MAX_PARALLEL_PROCESSING + 1 }, () => image());
+    await showImages(...images);
+    const slider = await TestbedHarnessEnvironment.loader(fixture).getHarness(MatSliderHarness);
+    const thumb = await slider.getEndThumb();
+    expect(await thumb.getValue()).toBe(1);
+    expect(await slider.getMinValue()).toBe(1);
+    expect(await slider.getMaxValue()).toBe(MAX_PARALLEL_PROCESSING);
+    expect(await slider.getStep()).toBe(1);
+    await thumb.setValue(MAX_PARALLEL_PROCESSING);
+    expect(fixture.nativeElement.querySelector('.parallel-processing-value').textContent.trim())
+      .toBe(`${MAX_PARALLEL_PROCESSING} images`);
+
+    const requests = images.map(() => deferred<AiResult>());
+    for (const request of requests) ai.describeImage.mockReturnValueOnce(request.promise);
+    const run = component.generateAll();
+    expect(ai.describeImage).toHaveBeenCalledTimes(MAX_PARALLEL_PROCESSING);
+    expect(await thumb.isDisabled()).toBe(true);
+    expect(snackBar.open.mock.lastCall?.[0]).toBe(`0/${images.length} images processed, ${MAX_PARALLEL_PROCESSING} active`);
+
+    requests[1].resolve({ text: 'Second result' });
+    await vi.waitFor(() => expect(ai.describeImage).toHaveBeenCalledTimes(images.length));
+    await fixture.whenStable();
+    expectText(images[1], 'Second result', 13);
+    expect(row(images[0]).querySelector('mat-spinner')).not.toBeNull();
+    expect(snackBar.open.mock.lastCall?.[0]).toBe(`1/${images.length} images processed, ${MAX_PARALLEL_PROCESSING} active`);
+
+    const results = images.map((_, index) => `Image ${index + 1}`);
+    results[1] = 'Second result';
+    requests.forEach((request, index) => request.resolve({ text: results[index] }));
+    await run;
+    await fixture.whenStable();
+    expect(imageList.imageList.map(image => image.descriptions[0].description)).toEqual(results);
+    expect(await thumb.isDisabled()).toBe(false);
+  });
+
   it('shows the provider rate-limit error and clears the row flag once', async () => {
     const first = image();
     const second = image();
@@ -342,29 +437,35 @@ describe('GenerateDescriptionsComponent', () => {
     subscription.unsubscribe();
   });
 
-  it('stops after an awaited request when the progress action clears the generation signal', async () => {
+  it('stops queued images and waits for active inline requests to finish', async () => {
     const first = image();
     const second = image();
-    await showImages(first, second);
+    const queued = image();
+    await showImages(first, second, queued);
+    component.parallelProcessing.set(2);
     const firstResult = deferred<AiResult>();
-    ai.describeImage.mockReturnValueOnce(firstResult.promise);
+    const secondResult = deferred<AiResult>();
+    ai.describeImage.mockReturnValueOnce(firstResult.promise).mockReturnValueOnce(secondResult.promise);
 
     const generating = component.generateAll();
-    await vi.waitFor(() => expect(ai.describeImage).toHaveBeenCalledTimes(1));
+    await fixture.whenStable();
     snackActions[0].next();
     await fixture.whenStable();
-    expect(component.generating()).toBe(false);
-    expect(buttonWithText('Generate all').disabled).toBe(false);
+    expect(component.generating()).toBe(true);
+    expect(buttonWithText('Generate all').disabled).toBe(true);
     expect(row(first).querySelector('mat-spinner')).not.toBeNull();
 
     firstResult.resolve({ text: 'Completed in-flight result' });
+    secondResult.resolve({ text: 'Second result' });
     await generating;
     await fixture.whenStable();
-    expect(ai.describeImage).toHaveBeenCalledTimes(1);
+    expect(ai.describeImage).toHaveBeenCalledTimes(2);
     expectText(first, 'Completed in-flight result', 26);
-    expect(second.descriptions).toEqual([]);
+    expectText(second, 'Second result', 13);
+    expect(queued.descriptions).toEqual([]);
     expect(first.generating).toBe(false);
     expect(second.generating).toBe(false);
+    expect(buttonWithText('Generate all').disabled).toBe(false);
   });
 
   it('renders an async translation as the selected description with navigation actions and length', async () => {
@@ -511,13 +612,13 @@ describe('GenerateDescriptionsComponent', () => {
     const generating = component.generate(target);
     await vi.waitFor(() => expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(1));
     await fixture.whenStable();
-    expect(component.teiEncoding()).toBe(false);
+    expect(component.teiEncoding().has(target)).toBe(false);
     expect(row(target).querySelector('.spinner-label')?.textContent).toContain('Generating transcription');
 
     transcription.resolve({ text: 'Transcribed text' });
     await vi.waitFor(() => expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2));
     await fixture.whenStable();
-    expect(component.teiEncoding()).toBe(true);
+    expect(component.teiEncoding().has(target)).toBe(true);
     expect(row(target).querySelector('.spinner-label')?.textContent).toContain('Generating TEI encoding');
 
     encoding.resolve({ text: '<body><p>Encoded result</p></body>' });
@@ -525,9 +626,76 @@ describe('GenerateDescriptionsComponent', () => {
     await fixture.whenStable();
     const code = row(target).querySelector('code')!;
     expect(component.generating()).toBe(false);
-    expect(component.teiEncoding()).toBe(false);
+    expect(component.teiEncoding().has(target)).toBe(false);
     expect(code.textContent).toBe('<p>Encoded result</p>');
     expect(code.querySelector('.token.tag')).not.toBeNull();
+  });
+
+  it('renders each active TEI phase separately and aborts both when stopped', async () => {
+    const first = image();
+    const second = image();
+    await showImages(first, second, image());
+    await enableTei();
+    component.parallelProcessing.set(2);
+    const firstTranscription = deferred<AiResult>();
+    const secondTranscription = deferred<AiResult>();
+    const firstEncoding = deferred<AiResult>();
+    ai.describeImagesFilesApi.mockReturnValueOnce(firstTranscription.promise)
+      .mockReturnValueOnce(secondTranscription.promise).mockReturnValueOnce(firstEncoding.promise);
+
+    const run = component.generateAll();
+    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2);
+    firstTranscription.resolve({ text: 'First transcription' });
+    await vi.waitFor(() => expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(3));
+    await fixture.whenStable();
+    expect(row(first).querySelector('.spinner-label')?.textContent).toContain('Generating TEI encoding');
+    expect(row(second).querySelector('.spinner-label')?.textContent).toContain('Generating transcription');
+
+    snackActions.at(-1)!.next();
+    expect(ai.describeImagesFilesApi.mock.calls.every(call => call[3]?.signal?.aborted)).toBe(true);
+    firstEncoding.resolve({ text: 'Late encoding' });
+    secondTranscription.resolve({ text: 'Late transcription' });
+    await run;
+    await fixture.whenStable();
+    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(3);
+    expect(ai.deleteUploadedFile.mock.calls.map(([image]) => image)).toEqual([first, second]);
+    expect(first.descriptions).toEqual([]);
+    expect(second.descriptions).toEqual([]);
+    expect(fixture.nativeElement.querySelector('mat-spinner')).toBeNull();
+  });
+
+  it('finishes both TEI passes and cleanup before starting the next image at the default limit', async () => {
+    const first = image();
+    const second = image();
+    await showImages(first, second);
+    await enableTei();
+    const transcription = deferred<AiResult>();
+    const encoding = deferred<AiResult>();
+    const cleanup = deferred<void>();
+    ai.describeImagesFilesApi.mockReturnValueOnce(transcription.promise)
+      .mockReturnValueOnce(encoding.promise)
+      .mockResolvedValueOnce({ text: 'Second transcription' })
+      .mockResolvedValueOnce({ text: '<body><p>Second TEI result</p></body>' });
+    ai.deleteUploadedFile.mockReturnValueOnce(cleanup.promise);
+
+    const run = component.generateAll();
+    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(1);
+    expect(ai.describeImagesFilesApi.mock.calls[0][2][0]).toBe(first);
+
+    transcription.resolve({ text: 'First transcription', usage: { inputTokens: 1, outputTokens: 2 } });
+    await vi.waitFor(() => expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2));
+    expect(ai.describeImagesFilesApi.mock.calls[1][1]).toContain('First transcription');
+    expect(ai.describeImagesFilesApi.mock.calls[1][2][0]).toBe(first);
+
+    encoding.resolve({ text: '<body><p>First TEI result</p></body>', usage: { inputTokens: 3, outputTokens: 4 } });
+    await vi.waitFor(() => expect(ai.deleteUploadedFile).toHaveBeenCalledExactlyOnceWith(first));
+    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2);
+    expect(first.descriptions[0]).toMatchObject({ teiEncoded: true, inputTokens: 4, outputTokens: 6 });
+
+    cleanup.resolve();
+    await run;
+    expect(ai.describeImagesFilesApi.mock.calls.slice(2).map(call => call[2][0])).toEqual([second, second]);
+    expect(second.descriptions[0].description).toBe('<p>Second TEI result</p>');
   });
 
   it.each([
@@ -732,51 +900,74 @@ describe('GenerateDescriptionsComponent', () => {
       : '<p><lb break="line"/>First line\n<lb break="line"/>hyphen-\n<lb break="word"/>ated word</p>');
   });
 
-  it('renders batch cancellation immediately and does not overwrite it with a late result', async () => {
+  it('cancels active and queued batches immediately and ignores late results', async () => {
     const first = image();
     const second = image();
-    await showImages(first, second);
+    await showImages(first, second, image());
     settings.updateSelectedTaskType('transcriptionBatchTei');
     settings.updateBatchSize(1);
     await fixture.whenStable();
-    const lateResult = deferred<AiResult>();
-    ai.describeImagesFilesApi
-      .mockReturnValueOnce(lateResult.promise)
-      .mockResolvedValueOnce({ text: '<body><p>Second batch</p></body>' });
+    component.parallelProcessing.set(2);
+    const requests = [deferred<AiResult>(), deferred<AiResult>()];
+    for (const request of requests) ai.describeImagesFilesApi.mockReturnValueOnce(request.promise);
 
     const generating = component.generateAll();
-    await vi.waitFor(() => expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(1));
+    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2);
     await fixture.whenStable();
-    expect(component.batchResults.results().map(batch => batch.status)).toEqual(['generating', 'pending']);
+    expect(component.batchResults.results().map(batch => batch.status)).toEqual(['generating', 'generating', 'pending']);
     expect(fixture.nativeElement.querySelector('.batch-generating')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('.batch-pending')).not.toBeNull();
     expect(first.generating).toBe(true);
+    expect(second.generating).toBe(true);
     expect(component.generatingAll()).toBe(true);
+    expect(snackBar.open.mock.lastCall?.[0]).toBe('0/3 batches processed, 2 active');
 
     snackActions[0].next();
     await fixture.whenStable();
-    expect(component.generating()).toBe(false);
+    expect(component.generating()).toBe(true);
     expect(component.generatingAll()).toBe(true);
-    expect(component.batchResults.results().map(batch => batch.status)).toEqual(['cancelled', 'cancelled']);
-    expect(fixture.nativeElement.querySelectorAll('.batch-cancelled')).toHaveLength(2);
+    expect(component.batchResults.results().map(batch => batch.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
+    expect(fixture.nativeElement.querySelectorAll('.batch-cancelled')).toHaveLength(3);
+    expect(ai.describeImagesFilesApi.mock.calls.every(call => call[3]?.signal?.aborted)).toBe(true);
     expect(first.generating).toBe(false);
     expect(second.generating).toBe(false);
     expect(batchButton(0, 'Regenerate').getAttribute('aria-disabled')).toBe('true');
     expect(buttonWithText('Generate TEI transcriptions').disabled).toBe(true);
     await component.transcribeAndTeiEncodeBatch(component.batchResults.results()[0]);
     await component.generateAll();
-    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(1);
+    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2);
 
-    lateResult.resolve({ text: '<body><p>Late first batch</p></body>' });
+    for (const request of requests) request.resolve({ text: '<body><p>Late batch</p></body>' });
     await generating;
     await fixture.whenStable();
     expect(component.generatingAll()).toBe(false);
     expect(batchButton(0, 'Regenerate').getAttribute('aria-disabled')).not.toBe('true');
-    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(1);
-    expect(component.batchResults.results().map(batch => batch.status)).toEqual(['cancelled', 'cancelled']);
+    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2);
+    expect(component.batchResults.results().map(batch => batch.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
     expect(component.batchResults.results()[0].teiBody).toBeUndefined();
     expect(first.generating).toBe(false);
     expect(second.generating).toBe(false);
+  });
+
+  it('keeps batch order and the Stop action when a parallel batch fails', async () => {
+    await showCompletedBatches(3);
+    component.parallelProcessing.set(2);
+    const requests = Array.from({ length: 3 }, () => deferred<AiResult>());
+    for (const request of requests) ai.describeImagesFilesApi.mockReturnValueOnce(request.promise);
+    const run = component.generateAll();
+    expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2);
+
+    requests[1].resolve({ text: '', error: { code: 429, message: 'Rate limit exceeded.' } });
+    await vi.waitFor(() => expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(3));
+    expect(snackBar.open.mock.lastCall?.[0]).toBe('1/3 batches processed, 2 active, 1 failed');
+    expect(snackBar.open.mock.lastCall?.[1]).toBe('Stop');
+
+    requests[2].resolve({ text: '<body><p>Third batch</p></body>' });
+    requests[0].resolve({ text: '<body><p>First batch</p></body>' });
+    await run;
+    expect(component.batchResults.results().map(batch => [batch.batchIndex, batch.status, batch.teiBody]))
+      .toEqual([[1, 'success', '<p>First batch</p>'], [2, 'error', undefined], [3, 'success', '<p>Third batch</p>']]);
+    expect(snackBar.open.mock.lastCall?.[0]).toContain('Rate limit exceeded.');
   });
 
   it.each([true, false])('uses italic cleanup setting %s for new batches and the updated setting for regeneration', async strip => {

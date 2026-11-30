@@ -22,6 +22,31 @@
   }
 }
 
+.generation-controls {
+  flex-wrap: wrap;
+
+  > button {
+    margin-top: -0.75rem;
+  }
+
+  .parallel-processing {
+    display: flex;
+    flex-direction: column;
+    margin-left: 1rem;
+    max-width: 100%;
+    width: 15rem;
+
+    .parallel-processing-label {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    mat-slider {
+      margin: 0;
+    }
+  }
+}
+
 table.main-table {
   border-collapse: collapse;
   box-shadow: none;

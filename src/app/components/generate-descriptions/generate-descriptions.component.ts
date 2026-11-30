@@ -1,20 +1,18 @@
 import {
   Component, DestroyRef, ElementRef, OnInit,
-  afterRenderEffect, effect, inject, signal, viewChild, viewChildren
+  afterRenderEffect, computed, effect, inject, linkedSignal, signal, viewChild, viewChildren
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { AsyncPipe } from '@angular/common';
-import { FormsModule } from '@angular/forms';
+import { AsyncPipe, NgTemplateOutlet } from '@angular/common';
 import { ClipboardModule } from '@angular/cdk/clipboard';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatPaginator, MatPaginatorModule,
          PageEvent
         } from '@angular/material/paginator';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectModule } from '@angular/material/select';
+import { MatSliderModule } from '@angular/material/slider';
 import { MatSnackBar, MatSnackBarRef,
          TextOnlySnackBar
         } from '@angular/material/snack-bar';
@@ -39,23 +37,31 @@ import { SettingsService } from '../../services/settings.service';
 import { BatchResult } from '../../types/batch-result.types';
 import { DescriptionData } from '../../types/description-data.types';
 import { ImageData } from '../../types/image-data.types';
-import { AiResult } from '../../types/ai.types';
+import { AiResult, AiUsage } from '../../types/ai.types';
 import { RequestSettings } from '../../types/settings.types';
 import { LanguageCode } from '../../../assets/config/prompts';
+
+export const MAX_PARALLEL_PROCESSING = 10;
+
+type GenerationOutcome = 'success' | 'error' | 'cancelled';
+type BulkRun = {
+  controller: AbortController;
+  batched: boolean;
+  error?: string;
+};
 
 @Component({
   selector: 'generate-descriptions',
   imports: [
     AsyncPipe,
-    FormsModule,
+    NgTemplateOutlet,
     ClipboardModule,
     MatButtonModule,
     MatIconModule,
-    MatFormFieldModule,
     MatPaginator,
     MatPaginatorModule,
     MatProgressSpinnerModule,
-    MatSelectModule,
+    MatSliderModule,
     MatTableModule,
     MatTooltipModule,
     BatchResultsComponent,
@@ -86,8 +92,31 @@ export class GenerateDescriptionsComponent implements OnInit {
   readonly exporting = signal(false);
   readonly generating = signal(false);
   readonly generatingAll = signal(false);
-
-  teiEncoding = signal<boolean>(false);
+  private readonly imageCount = signal(0);
+  readonly parallelProcessingMax = computed(() => {
+    const imageCount = this.imageCount();
+    const jobCount = this.settings.selectedTaskType() === 'transcriptionBatchTei'
+      ? Math.ceil(imageCount / (this.settings.batchSize() || 10))
+      : imageCount;
+    return Math.max(1, Math.min(MAX_PARALLEL_PROCESSING, jobCount));
+  });
+  readonly parallelProcessing = linkedSignal<number, number>({
+    source: this.parallelProcessingMax,
+    computation: (maximum, previous) => Math.min(previous?.value ?? 1, maximum)
+  });
+  readonly parallelProcessingTooltip = computed(() => {
+    switch (this.settings.selectedTaskType()) {
+      case 'altText':
+        return 'Maximum number of images to generate alt text for at once. Choose 1 to process one image at a time.';
+      case 'transcription':
+        return this.settings.teiEncode()
+          ? 'Maximum number of images to transcribe and encode as TEI at once.'
+          : 'Maximum number of images to transcribe at once. Choose 1 to transcribe one image at a time.';
+      case 'transcriptionBatchTei':
+        return 'Maximum number of TEI transcription batches to process at once. Each batch counts as one, regardless of how many images it contains.';
+    }
+  });
+  readonly teiEncoding = signal<ReadonlySet<ImageData>>(new Set());
 
   private progressSnackRef: MatSnackBarRef<TextOnlySnackBar> | null = null;
   private errorSnackRef: MatSnackBarRef<TextOnlySnackBar> | null = null;
@@ -99,11 +128,7 @@ export class GenerateDescriptionsComponent implements OnInit {
    */
   private readonly needsHighlight = signal<Set<string>>(new Set());
 
-  /** AbortController for the currently running single-image Files API request (TEI 2-pass). */
-  private teiAbortCtrl: AbortController | null = null;
-
-  /** Image currently being processed via Files API in the TEI 2-pass flow. */
-  private teiAbortImage: ImageData | null = null;
+  private bulkRun: BulkRun | null = null;
 
   /** AbortControllers for in-flight batch requests (keyed by batchId). */
   private readonly abortByBatchId = new Map<string, AbortController>();
@@ -151,6 +176,7 @@ export class GenerateDescriptionsComponent implements OnInit {
       takeUntilDestroyed(this.destroyRef)
     ).subscribe(
       (imageList: ImageData[]) => {
+        this.imageCount.set(imageList.length);
         this.matTableDataSource.data = imageList;
         // Discard requests for descriptions removed before their code rendered.
         this.needsHighlight.update(pending => {
@@ -164,554 +190,301 @@ export class GenerateDescriptionsComponent implements OnInit {
     );
   }
 
+  /**
+   * Run the selected generation task with the images, settings, and prompts captured at launch.
+   * Keep generation busy through worker cleanup, then show the first error if one occurred.
+   */
   async generateAll() {
     if (this.generating() || this.generatingAll()) return;
-    const settings: RequestSettings = this.settings.getSettings();
-
-    if (settings.taskType === 'transcriptionBatchTei') {
-      this.generatingAll.set(true);
-      try {
-        await this.transcribeAndTeiEncodeBatchedAll();
-      } finally {
-        this.generatingAll.set(false);
-      }
-    } else if (settings.taskType === 'transcription' && settings.teiEncode) {
-      await this.transcribeAndTeiEncodeAll();
-    } else {
-      await this.generateImageDescriptionsAll();
-    }
-  }
-
-  async generate(imageObj: ImageData) {
-    const settings: RequestSettings = this.settings.getSettings();
-
-    if (settings.taskType === 'transcription' && settings.teiEncode) {
-      await this.transcribeAndTeiEncode(imageObj);
-    } else {
-      await this.generateImageDescription(imageObj);
-    }
-  }
-
-  private async generateImageDescription(imageObj: ImageData) {
-    this.setGlobalGenerating(true);
-    this.setImageGenerating(imageObj, true);
-
-    const settings: RequestSettings = this.settings.getSettings();
+    const settings = this.settings.getSettings();
+    const images = [...this.imageListService.imageList];
+    const run: BulkRun = {
+      controller: new AbortController(),
+      batched: settings.taskType === 'transcriptionBatchTei'
+    };
+    const signal = run.controller.signal;
     const promptTemplate = this.constructPromptTemplate();
-    const prompt = this.constructPrompt(promptTemplate, imageObj);
-
-    const res = await this.runAiTask('image', settings, prompt, false, imageObj);
-    if (res) {
-      const desc = this.buildDescription(settings, res.text, res.usage, res.cost, settings.language, false);
-      this.commitDescription(imageObj, desc);
-    }
-
-    this.setGlobalGenerating(false);
-    this.setImageGenerating(imageObj, false);
-  }
-
-  private async generateImageDescriptionsAll() {
+    this.bulkRun = run;
+    this.generatingAll.set(true);
     this.setGlobalGenerating(true);
+    this.dismissErrorSnack();
 
-    const settings: RequestSettings = this.settings.getSettings();
-    const promptTemplate = this.constructPromptTemplate();
-    let counter = 0;
-
-    for (const imageObj of this.imageListService.imageList) {
-      if (!this.generating()) {
-        // Generation has been stopped by user
-        break;
-      }
-
-      counter++;
-      this.openProgressSnack(`Generating ${this.settings.taskNouns().singular} ${counter}/${this.imageListService.imageList.length}`);
-
-      this.setImageGenerating(imageObj, true);
-      const prompt = this.constructPrompt(promptTemplate, imageObj);
-
-      const res = await this.runAiTask('image', settings, prompt, true, imageObj);
-      if (res) {
-        const desc = this.buildDescription(settings, res.text, res.usage, res.cost, settings.language, false);
-        this.commitDescription(imageObj, desc);
-      }
-
-      this.setImageGenerating(imageObj, false);
-    }
-  
-    this.closeProgressSnack();
-    this.setGlobalGenerating(false);
-  }
-
-  /**
-   * Performs a two-pass workflow for a single image:
-   *
-   * 1. Transcription of the image text
-   * 2. TEI XML encoding of the transcription
-   *
-   * Request modality:
-   * - If the selected model supports the Files API, the image is uploaded
-   *   (or reused) and referenced by URI in both passes, avoiding redundant
-   *   inline image data.
-   * - Otherwise, the image is sent inline in both passes, preserving
-   *   existing behavior.
-   *
-   * Important invariants:
-   * - This method is only called when taskType is "transcription" and TEI
-   *   encoding is enabled.
-   * - Both passes are multimodal: the model always sees the image, because
-   *   layout/structure are relevant for TEI encoding.
-   *
-   * Cleanup:
-   * - For Files API models, uploaded images are deleted after both passes
-   *   complete, or on early exit/cancellation.
-   *
-   * Cancellation behavior:
-   * - If using Files API, an AbortController is created for the currently
-   *   running request. Aborting will cause the in-flight request to return
-   *   `null` without surfacing an API error snackbar; the method then
-   *   performs best-effort cleanup and exits.
-   * - Inline-image requests cannot currently be aborted mid-flight;
-   *   stopping only takes effect between requests.
-   *
-   * The resulting TEI-encoded description is committed to the image once
-   * both passes succeed.
-   *
-   * @param imageObj The image to transcribe and TEI-encode
-   */
-  private async transcribeAndTeiEncode(imageObj: ImageData) {
-    this.setGlobalGenerating(true);
-    this.setImageGenerating(imageObj, true);
-
-    const settings: RequestSettings = this.settings.getSettings();
-    const useFilesApi = !!settings.model?.supportsFilesApi;
-
-    if (useFilesApi) {
-      this.teiAbortCtrl = new AbortController();
-      this.teiAbortImage = imageObj;
-    }
-
-    const promptTemplate = {
-      transcription: this.constructPromptTemplate(),
-      teiEncoding: this.getTeiEncodePromptTemplate()
-    }
-
-    let transcriptionDesc: DescriptionData | null = null;
-
-    // Loop over two passes:
-    // 1. transcribe text in image
-    // 2. TEI-encode transcription from previous pass
     try {
-      for (const teiEncodingPass of [false, true]) {
-        if (!this.generating()) {
-          // Generation has been stopped by user
-          break;
-        }
-
-        this.teiEncoding.set(teiEncodingPass);
-
-        const prompt: string = (teiEncodingPass && transcriptionDesc)
-          ? this.getTeiEncodePromptForTranscription(promptTemplate.teiEncoding, transcriptionDesc.description)
-          : this.constructPrompt(promptTemplate.transcription, imageObj);
-
-        const res = useFilesApi
-          ? await this.runAiTaskSingleImageFilesApi(settings, prompt, true, imageObj, this.teiAbortCtrl?.signal)
-          : await this.runAiTask('image', settings, prompt, true, imageObj);
-
-        if (res) {
-          if (teiEncodingPass) {
-            // in the TEI encoding pass, store the transcribed and encoded data in a new
-            // description and add metrics from the transcription pass
-            const totalUsage = {
-              inputTokens: (transcriptionDesc?.inputTokens ?? 0) + (res.usage?.inputTokens ?? 0),
-              outputTokens: (transcriptionDesc?.outputTokens ?? 0) + (res.usage?.outputTokens ?? 0)
-            };
-            const totalCost = (transcriptionDesc?.cost ?? 0) + res.cost;
-            const desc = this.buildDescription(settings, res.text, totalUsage, totalCost, settings.language, true);
-            this.commitDescription(imageObj, desc);
-          } else {
-            // in the transcription pass, store the transcription data in a temporary variable
-            transcriptionDesc = this.buildDescription(settings, res.text, res.usage, res.cost, settings.language, false);
-          }
-        } else {
-          break;
-        }
+      if (run.batched) {
+        await this.generateBatches(images, settings, promptTemplate, signal);
+      } else if (settings.taskType === 'transcription' && settings.teiEncode) {
+        const teiTemplate = this.getTeiEncodePromptTemplate();
+        await this.processAll(images, 'image', signal, image =>
+          this.transcribeAndTeiEncode(image, settings, promptTemplate, teiTemplate, signal)
+        );
+      } else {
+        await this.processAll(images, 'image', signal, image =>
+          this.generateImageDescription(image, settings, promptTemplate)
+        );
       }
     } finally {
-      if (useFilesApi) {
-        // Delete uploaded files after both passes (or early exit)
-        await this.aiService.deleteUploadedFile(imageObj);
-      }
-
-      this.teiAbortCtrl = null;
-      this.teiAbortImage = null;
-
+      this.bulkRun = null;
+      this.closeProgressSnack();
+      this.generatingAll.set(false);
       this.setGlobalGenerating(false);
+      if (run.error) this.showAPIErrorMessage(run.error);
+    }
+  }
+
+  /**
+   * Give each worker the next item in input order after its current job and cleanup settle.
+   * A limit of one starts a single worker and processes the queue sequentially.
+   *
+   * Stop prevents workers from taking new items. An image error also stops dispatch,
+   * while a batch error lets the remaining batches continue. The snackbar's processed
+   * count includes successful, failed, and cancelled jobs that workers have finished.
+   */
+  private async processAll<T>(
+    items: T[],
+    kind: 'image' | 'batch',
+    signal: AbortSignal,
+    process: (item: T) => Promise<GenerationOutcome>
+  ): Promise<void> {
+    let next = 0;
+    let active = 0;
+    let processed = 0;
+    let failed = 0;
+    let cancelled = 0;
+    let progressQueued = false;
+    const noun = items.length === 1 ? kind : kind === 'image' ? 'images' : 'batches';
+
+    const updateProgress = () => {
+      if (progressQueued) return;
+      progressQueued = true;
+      queueMicrotask(() => {
+        progressQueued = false;
+        if (!active || signal.aborted) return;
+        const parts = [`${processed}/${items.length} ${noun} processed`, `${active} active`];
+        if (failed) parts.push(`${failed} failed`);
+        if (cancelled) parts.push(`${cancelled} cancelled`);
+        this.openProgressSnack(parts.join(', '));
+      });
+    };
+
+    const worker = async () => {
+      while (!signal.aborted && next < items.length && (kind === 'batch' || !this.bulkRun?.error)) {
+        const item = items[next++];
+        active++;
+        updateProgress();
+        let outcome: GenerationOutcome;
+        try {
+          outcome = await process(item);
+        } catch (error) {
+          console.error(error);
+          this.showAPIErrorMessage('Generation failed. See the browser console for details.');
+          outcome = 'error';
+        }
+        if (outcome === 'error') failed++;
+        if (outcome === 'cancelled') cancelled++;
+        processed++;
+        active--;
+        updateProgress();
+      }
+    };
+
+    const workerCount = Math.min(this.parallelProcessing(), items.length);
+    await Promise.all(Array.from({ length: workerCount }, worker));
+  }
+
+  /** Generate one image from its row using the same per-image work as a bulk run. */
+  async generate(imageObj: ImageData) {
+    if (this.generating()) return;
+    const settings = this.settings.getSettings();
+    const promptTemplate = this.constructPromptTemplate();
+    this.setGlobalGenerating(true);
+    try {
+      if (settings.taskType === 'transcription' && settings.teiEncode) {
+        await this.transcribeAndTeiEncode(imageObj, settings, promptTemplate, this.getTeiEncodePromptTemplate());
+      } else {
+        await this.generateImageDescription(imageObj, settings, promptTemplate);
+      }
+    } finally {
+      this.setGlobalGenerating(false);
+    }
+  }
+
+  /**
+   * Generate a description or plain transcription in one inline request.
+   * Append a successful result and clear the row's spinner when the request settles.
+   */
+  private async generateImageDescription(
+    imageObj: ImageData, settings: RequestSettings, promptTemplate: string
+  ): Promise<GenerationOutcome> {
+    this.setImageGenerating(imageObj, true);
+    try {
+      const prompt = this.constructPrompt(promptTemplate, imageObj, settings);
+      const res = await this.runAiTask(settings, () =>
+        this.aiService.describeImage(settings, prompt, imageObj.base64Image)
+      );
+      if (!res) return 'error';
+      const desc = this.buildDescription(settings, res.text, res.usage, res.cost, settings.language, false);
+      this.commitDescription(imageObj, desc);
+      return 'success';
+    } finally {
       this.setImageGenerating(imageObj, false);
-      this.teiEncoding.set(false);
     }
   }
 
   /**
-   * Performs transcription followed by TEI XML encoding for all images in
-   * the image list, processing each image sequentially.
+   * Transcribe one image and use the normalised transcription in the TEI encoding prompt.
+   * Both passes send the image. Files API models reuse the upload and delete it in cleanup.
+   * Other models send the image inline in each pass.
    *
-   * For each image, this method runs the same two-pass workflow as
-   * `transcribeAndTeiEncode()`:
-   * - Pass 1: transcription
-   * - Pass 2: TEI encoding
-   *
-   * Request modality:
-   * - Files API–capable models upload (or reuse) each image and reference
-   *   it by URI across both passes.
-   * - Inline-image behavior is preserved for models that do not support
-   *   the Files API.
-   *
-   * Additional responsibilities handled here:
-   * - Progress feedback via a snackbar with a Stop action
-   * - Graceful early termination when generation is cancelled
-   *
-   * Cleanup:
-   * - For Files API models, each image’s uploaded file is deleted after
-   *   both passes complete, or when the workflow exits early (including
-   *   cancellation).
-   *
-   * Cancellation behavior:
-   * - When using Files API, a per-image AbortController is created for
-   *   the currently running request. Pressing Stop aborts the in-flight
-   *   request (if any), clears global generation, and schedules
-   *   best-effort deletion of the current uploaded image.
-   * - Inline-image requests cannot currently be aborted mid-flight;
-   *   stopping takes effect between requests.
-   *
-   * This method assumes that the current task type is transcription and
-   * that TEI encoding is enabled.
+   * Publish the TEI result only after both passes succeed, with the combined token usage
+   * and cost. Track the phase on this row so other images can show their own progress.
+   * During a bulk run, Stop aborts Files API work and prevents a pending encoding pass
+   * from starting. An inline encoding request already sent can finish.
    */
-  private async transcribeAndTeiEncodeAll() {
-    this.setGlobalGenerating(true);
-    
-    let counter = 0;
-    const settings: RequestSettings = this.settings.getSettings();
-    const useFilesApi = !!settings.model?.supportsFilesApi;
+  private async transcribeAndTeiEncode(
+    imageObj: ImageData,
+    settings: RequestSettings,
+    transcriptionTemplate: string,
+    teiTemplate: string,
+    signal?: AbortSignal
+  ): Promise<GenerationOutcome> {
+    const useFilesApi = !!settings.model.supportsFilesApi;
+    const runPass = (prompt: string) => useFilesApi
+      ? this.runAiTask(settings, () => this.aiService.describeImagesFilesApi(settings, prompt, [imageObj], { signal }), signal)
+      : this.runAiTask(settings, () => this.aiService.describeImage(settings, prompt, imageObj.base64Image));
 
-    const promptTemplate = {
-      transcription: this.constructPromptTemplate(),
-      teiEncoding: this.getTeiEncodePromptTemplate()
-    }
+    this.setImageGenerating(imageObj, true);
+    try {
+      const transcription = await runPass(this.constructPrompt(transcriptionTemplate, imageObj, settings));
+      if (signal?.aborted) return 'cancelled';
+      if (!transcription) return 'error';
 
-    loopImages: for (const imageObj of this.imageListService.imageList) {
-      counter++;
-      this.openProgressSnack(`Transcribing and TEI encoding ${counter}/${this.imageListService.imageList.length}`);
+      this.teiEncoding.update(images => new Set(images).add(imageObj));
+      const transcriptionText = this.exportService.normaliseCharacters(transcription.text, false, settings);
+      const encoding = await runPass(this.getTeiEncodePromptForTranscription(teiTemplate, transcriptionText));
+      if (!encoding) return signal?.aborted ? 'cancelled' : 'error';
 
-      let transcriptionDesc: DescriptionData | null = null;
-
-      if (useFilesApi) {
-        this.teiAbortCtrl = new AbortController();
-        this.teiAbortImage = imageObj;
-      }
-
+      const usage = {
+        inputTokens: (transcription.usage?.inputTokens ?? 0) + (encoding.usage?.inputTokens ?? 0),
+        outputTokens: (transcription.usage?.outputTokens ?? 0) + (encoding.usage?.outputTokens ?? 0)
+      };
+      const desc = this.buildDescription(
+        settings, encoding.text, usage, transcription.cost + encoding.cost, settings.language, true
+      );
+      this.commitDescription(imageObj, desc);
+      return 'success';
+    } finally {
       try {
-        for (const teiEncodingPass of [false, true]) {
-          if (!this.generating()) {
-            // Generation has been stopped by user
-            break loopImages;
-          }
-
-          this.setImageGenerating(imageObj, true);
-          this.teiEncoding.set(teiEncodingPass);
-
-          const prompt: string = (teiEncodingPass && transcriptionDesc)
-            ? this.getTeiEncodePromptForTranscription(promptTemplate.teiEncoding, transcriptionDesc.description)
-            : this.constructPrompt(promptTemplate.transcription, imageObj);
-
-          const res = useFilesApi
-            ? await this.runAiTaskSingleImageFilesApi(settings, prompt, true, imageObj, this.teiAbortCtrl?.signal)
-            : await this.runAiTask('image', settings, prompt, true, imageObj);
-
-          if (res) {
-            if (teiEncodingPass) {
-              // in the TEI encoding pass, store the transcribed and encoded data in a new
-              // description and add metrics from the transcription pass
-              const totalUsage = {
-                inputTokens: (transcriptionDesc?.inputTokens ?? 0) + (res.usage?.inputTokens ?? 0),
-                outputTokens: (transcriptionDesc?.outputTokens ?? 0) + (res.usage?.outputTokens ?? 0)
-              };
-              const totalCost = (transcriptionDesc?.cost ?? 0) + res.cost;
-              const desc = this.buildDescription(settings, res.text, totalUsage, totalCost, settings.language, true);
-              this.commitDescription(imageObj, desc);
-            } else {
-              // in the transcription pass, store the transcription data in a temporary variable
-              transcriptionDesc = this.buildDescription(settings, res.text, res.usage, res.cost, settings.language, false);
-            }
-          } else {
-            break loopImages;
-          }
-
-          this.setImageGenerating(imageObj, false);
-        }
+        if (useFilesApi) await this.aiService.deleteUploadedFile(imageObj);
       } finally {
-        if (useFilesApi) {
-          // per-image cleanup after both passes (or if we exit early)
-          await this.aiService.deleteUploadedFile(imageObj);
-        }
-
-        // Clear per-image controller/state
-        if (this.teiAbortImage === imageObj) {
-          this.teiAbortCtrl = null;
-          this.teiAbortImage = null;
-        }
-
         this.setImageGenerating(imageObj, false);
-        this.teiEncoding.set(false);
+        if (this.teiEncoding().has(imageObj)) {
+          const images = new Set(this.teiEncoding());
+          images.delete(imageObj);
+          this.teiEncoding.set(images);
+        }
       }
     }
-
-    this.closeProgressSnack();
-    this.setGlobalGenerating(false);
-    this.teiEncoding.set(false);
   }
 
   /**
-   * Runs the “batch transcription + TEI encoding in one step” workflow.
-   *
-   * Supports cancelling the currently running batch via AbortController.
-   * Cancelling a running batch will:
-   *  - abort the in-flight request
-   *  - delete uploaded Files API objects for the batch
-   *  - continue with the next batch (if overall generation is still active)
+   * Split the images into TEI batches and register pending results in input order.
+   * Each job sends one multi-image request, and its result keeps the same position
+   * in the list and export even if batches finish out of order.
    */
-  private async transcribeAndTeiEncodeBatchedAll() {
-    this.setGlobalGenerating(true);
-
-    // clear old batch results at the start of a run
+  private async generateBatches(images: ImageData[], settings: RequestSettings, prompt: string, signal: AbortSignal) {
     this.batchResults.clear();
-
-    // clear cancellation state at the start of a run
     this.cancelledBatchIds.clear();
-    this.abortByBatchId.clear();
 
-    const settings: RequestSettings = this.settings.getSettings();
-    const prompt = this.constructPromptTemplate();
-
-    const images = this.imageListService.imageList;
-    const batchSize = settings.batchSize || 10;
-    const batches = this.chunkArray(images, batchSize);
-
-    // Create batch results with pending status
-    for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
-      const batch = batches[batchIndex];
-
-      const batchId = (globalThis.crypto && 'randomUUID' in globalThis.crypto)
-        ? globalThis.crypto.randomUUID()
-        : `${Date.now()}-${batchIndex}-${Math.random().toString(16).slice(2)}`;
-
-      const pending: BatchResult = {
-        id: batchId,
+    const batches = this.chunkArray(images, settings.batchSize || 10).map((batchImages, index) => {
+      const batch: BatchResult = {
+        id: globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${index}-${Math.random().toString(16).slice(2)}`,
         createdAt: new Date().toISOString(),
         taskType: 'transcriptionBatchTei',
         status: 'pending',
-        imageIds: batch.map(i => i.id),
-        imageNames: batch.map(i => i.filename),
+        imageIds: batchImages.map(image => image.id),
+        imageNames: batchImages.map(image => image.filename),
         modelId: settings.model.id,
-        batchIndex: batchIndex + 1,
-        batchSize: batch.length,
+        batchIndex: index + 1,
+        batchSize: batchImages.length
       };
+      this.batchResults.add(batch);
+      return { batch, images: batchImages };
+    });
 
-      this.batchResults.add(pending);
-    }
-
-    // Process each batch
-    for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
-      if (!this.generating()) {
-        break;
-      }
-
-      const batch = batches[batchIndex];
-      const batchId = this.batchResults.results()[batchIndex].id;
-
-      // If user already cancelled this batch while it was still pending, skip it
-      if (this.cancelledBatchIds.has(batchId)) {
-        continue;
-      }
-
-      this.openProgressSnack(`Generating TEI batch ${batchIndex + 1}/${batches.length} (${batch.length} ${batch.length === 1 ? 'image' : 'images'})`);
-
-      // mark images generating (even if table hidden, keeps state consistent)
-      for (const img of batch) {
-        this.setImageGenerating(img, true);
-      }
-
-      const generating: Partial<BatchResult> = {
-        status: 'generating',
-      };
-
-      this.batchResults.update(batchId, generating);
-
-      // Create controller for THIS batch and keep it so cancelBatch() can abort it
-      const ctrl = new AbortController();
-      this.abortByBatchId.set(batchId, ctrl);
-
-      try {
-        const res = await this.runAiTaskBatchImages(
-          'filesApiImages',
-          settings,
-          prompt,
-          undefined,
-          batch,
-          ctrl.signal
-        );
-
-        // If user cancelled while we were running, do NOT overwrite cancelled state
-        if (this.cancelledBatchIds.has(batchId)) {
-          continue;
-        }
-
-        if (res) {
-          const teiBody = this.exportService.normaliseCharacters(
-            res.text, true, settings
-          );
-
-          this.batchResults.update(batchId, {
-            status: 'success',
-            updatedAt: new Date().toISOString(),
-            teiBody,
-            inputTokens: res.usage?.inputTokens ?? 0,
-            outputTokens: res.usage?.outputTokens ?? 0,
-            cost: res.cost,
-          });
-        } else {
-          // runAiTaskBatchImages already showed a snackbar; mark the batch as error
-          this.batchResults.update(batchId, {
-            status: 'error',
-            error: 'Batch request failed.',
-          });
-
-          // For stop-on-error behavior uncomment:
-          // this.setGlobalGenerating(false);
-        }
-      } finally {
-        // Always clear controller + image flags
-        this.abortByBatchId.delete(batchId);
-        for (const img of batch) {
-          this.setImageGenerating(img, false);
-        }
-      }
-    }
-
-    // Ensure any “generating” flags are cleared (if user hit Stop mid-batch)
-    for (const img of this.imageListService.imageList) {
-      this.setImageGenerating(img, false);
-    }
-
-    this.closeProgressSnack();
-    this.setGlobalGenerating(false);
+    await this.processAll(batches, 'batch', signal, ({ batch, images }) =>
+      this.generateBatch(batch, images, settings, prompt)
+    );
   }
 
   /**
-   * Regenerates a single TEI transcription batch.
-   *
-   * This method runs the same batch transcription + TEI encoding pipeline
-   * as the "generate all batches" flow, but only for the given batch.
-   *
-   * While running:
-   *  - the batch is marked as `generating`
-   *  - associated images are marked as generating
-   *  - a progress snackbar with a Stop action is shown
-   *
-   * Cancellation behavior:
-   *  - the request can be cancelled via the batch cancel button or the
-   *    global progress snackbar
-   *  - cancelling aborts the in-flight AI request, deletes any uploaded
-   *    Files API images, and prevents the batch state from being overwritten
-   *
-   * On completion, the batch is updated with the generated TEI body,
-   * token usage, and cost, or marked as error if the request fails.
+   * Regenerate an existing batch with the current settings and its original images.
+   * Other manual batch requests may overlap. Each batch can have one active request,
+   * and manual regeneration is disabled while a bulk run is active.
    */
   async transcribeAndTeiEncodeBatch(batch: BatchResult) {
-    // Also guard clicks arriving before the disabled input has rendered.
     if (this.generatingAll() || this.abortByBatchId.has(batch.id)) return;
-
-    const settings: RequestSettings = this.settings.getSettings();
-    const prompt = this.constructPromptTemplate();
-    const batchId = batch.id;
-    const batchImages = this.imageListService.imageList.filter(
-      (img: ImageData) => batch.imageIds.includes(img.id)
-    );
-
-    if (batchImages.length !== batch.batchSize) {
+    const images = this.imageListService.imageList.filter(img => batch.imageIds.includes(img.id));
+    if (images.length !== batch.batchSize) {
       console.error('Batch size does not correspond to number of images in batch.');
       return;
     }
 
+    const settings = this.settings.getSettings();
+    const prompt = this.constructPromptTemplate();
     this.cancelledBatchIds.delete(batch.id);
+    await this.generateBatch(batch, images, settings, prompt);
+  }
+
+  /**
+   * Generate and record a single TEI batch. Regeneration adds new token usage and cost
+   * to the previous totals. A cancelled batch keeps its status if a response arrives late.
+   * Keep the abort controller registered until the request and upload cleanup settle.
+   */
+  private async generateBatch(
+    batch: BatchResult, images: ImageData[], settings: RequestSettings, prompt: string
+  ): Promise<GenerationOutcome> {
+    if (this.cancelledBatchIds.has(batch.id)) return 'cancelled';
+
     const ctrl = new AbortController();
+    const manual = !this.generatingAll();
     this.abortByBatchId.set(batch.id, ctrl);
-
-    // mark images generating (even if table hidden, keeps state consistent)
-    for (const img of batchImages) {
-      this.setImageGenerating(img, true);
-    }
-
-    const generating: Partial<BatchResult> = {
-      status: 'generating',
-      modelId: settings.model.id,
-    };
-
-    this.batchResults.update(batchId, generating);
-    this.updateBatchRegenerationProgress();
+    for (const image of images) this.setImageGenerating(image, true);
+    this.batchResults.update(batch.id, { status: 'generating', modelId: settings.model.id });
+    if (manual) this.updateBatchRegenerationProgress();
 
     try {
-      const res = await this.runAiTaskBatchImages(
-        'filesApiImages',
-        settings,
-        prompt,
-        undefined,
-        batchImages,
-        ctrl.signal
-      );
+      const res = await this.runAiTaskBatchImages(settings, prompt, images, ctrl.signal);
+      if (ctrl.signal.aborted) return 'cancelled';
 
-      // Batch was cancelled while request was in flight; do not overwrite state.
-      if (this.cancelledBatchIds.has(batch.id)) {
-        return;
+      if (!res) {
+        this.batchResults.update(batch.id, { status: 'error', error: 'Batch request failed.' });
+        return 'error';
       }
 
-      if (res) {
-        const teiBody = this.exportService.normaliseCharacters(
-          res.text, true, settings
-        );
-
-        this.batchResults.update(batchId, {
-          status: 'success',
-          updatedAt: new Date().toISOString(),
-          teiBody,
-          inputTokens: (batch.inputTokens ?? 0) + (res.usage?.inputTokens ?? 0),
-          outputTokens: (batch.outputTokens ?? 0) + (res.usage?.outputTokens ?? 0),
-          cost: (batch.cost ?? 0) + (res.cost),
-        });
-      } else {
-        // runAiTaskBatchImages already showed a snackbar; mark the batch as error
-        this.batchResults.update(batchId, {
-          status: 'error',
-          error: 'Batch request failed.',
-        });
-      }
+      this.batchResults.update(batch.id, {
+        status: 'success',
+        updatedAt: new Date().toISOString(),
+        teiBody: this.exportService.normaliseCharacters(res.text, true, settings),
+        inputTokens: (batch.inputTokens ?? 0) + (res.usage?.inputTokens ?? 0),
+        outputTokens: (batch.outputTokens ?? 0) + (res.usage?.outputTokens ?? 0),
+        cost: (batch.cost ?? 0) + res.cost
+      });
+      return 'success';
     } finally {
       this.abortByBatchId.delete(batch.id);
-
-      for (const img of batchImages) {
-        this.setImageGenerating(img, false);
-      }
-
-      this.updateBatchRegenerationProgress();
+      for (const image of images) this.setImageGenerating(image, false);
+      if (manual) this.updateBatchRegenerationProgress();
     }
   }
 
   private async generateDescriptionTranslation(imageObj: ImageData, prompt: string, targetLanguageCode: LanguageCode) {
+    if (this.generatingAll()) return;
     this.setGlobalGenerating(true);
     this.setImageGenerating(imageObj, true);
 
     const settings: RequestSettings = this.settings.getSettings();
 
-    const res = await this.runAiTask('text', settings, prompt, false);
+    const res = await this.runAiTask(settings, () => this.aiService.responsesTextTask(settings, prompt));
     if (res) {
       const desc = this.buildDescription(settings, res.text, res.usage, res.cost, targetLanguageCode, false);
       this.commitDescription(imageObj, desc);
@@ -722,18 +495,13 @@ export class GenerateDescriptionsComponent implements OnInit {
   }
 
   /**
-   * Cancels a batch request that is pending or in progress.
-   *
-   * This:
-   *  - marks the batch result as `cancelled`
-   *  - aborts the currently running request (if it is running)
-   *  - schedules best-effort deletion of any already-uploaded Files API objects
-   *
-   * Important:
-   * - Aborting happens immediately so the UI and batch loop can continue.
-   * - Deleting uploads is best-effort and must not block cancellation.
+   * Mark one pending or active batch as cancelled and clear its row spinners immediately.
+   * Abort its request if it has started. The request owns upload cleanup, and other
+   * batches can continue independently.
    */
-  async cancelBatch(batchId: string): Promise<void> {
+  cancelBatch(batchId: string): void {
+    const batch = this.batchResults.results().find(r => r.id === batchId);
+    if (!batch || (batch.status !== 'generating' && batch.status !== 'pending')) return;
     this.cancelledBatchIds.add(batchId);
 
     // Update UI state immediately
@@ -743,14 +511,8 @@ export class GenerateDescriptionsComponent implements OnInit {
       error: 'Cancelled by user.',
     });
 
-    // Abort the in-flight request if this batch is currently running
-    const ctrl = this.abortByBatchId.get(batchId);
-    if (ctrl && !ctrl.signal.aborted) {
-      ctrl.abort();
-    }
-
-    const batch = this.batchResults.results().find(r => r.id === batchId);
-    if (!batch) return;
+    // The request owns upload cleanup, including when it is aborted.
+    this.abortByBatchId.get(batchId)?.abort();
 
     const imgs = this.imageListService.imageList.filter(img =>
       batch.imageIds.includes(img.id)
@@ -764,14 +526,6 @@ export class GenerateDescriptionsComponent implements OnInit {
     if (!this.generatingAll()) {
       this.updateBatchRegenerationProgress();
     }
-
-    // Best-effort cleanup:
-    // Give the backend a brief moment to release file locks, then delete
-    // in background.
-    const deleteAll = () => Promise.allSettled(
-      imgs.map(img => this.aiService.deleteUploadedFile(img))
-    );
-    setTimeout(() => { void deleteAll(); }, 750);
   }
 
   removeImage(imageObj: ImageData): void {
@@ -968,12 +722,12 @@ export class GenerateDescriptionsComponent implements OnInit {
     return promptTemplate;
   }
 
-  private constructPrompt(promptTemplate: string, imageObj: any): string {
+  private constructPrompt(promptTemplate: string, imageObj: ImageData, settings: RequestSettings): string {
     let prompt: string = promptTemplate.replaceAll(
       '{{DESC_LENGTH}}',
-      String(this.settings.selectedDescLength())
+      String(settings.descriptionLength)
     );
-    if (this.settings.includeFilename() && prompt) {
+    if (settings.includeFilename && prompt) {
       prompt = prompt.replaceAll('{{FILENAME}}', imageObj.filename);
     }
     return prompt;
@@ -1019,6 +773,12 @@ export class GenerateDescriptionsComponent implements OnInit {
   }
 
   private showAPIErrorMessage(message: string): void {
+    if (this.bulkRun) {
+      // Keep the Stop action available while other jobs are still active.
+      this.bulkRun.error ??= message;
+      return;
+    }
+
     // Opening this snackbar will dismiss any existing snackbar (progress)
     // so we should tear down the progress subscription first.
     this.progressStopSub?.unsubscribe();
@@ -1026,12 +786,7 @@ export class GenerateDescriptionsComponent implements OnInit {
     this.progressSnackRef?.dismiss();
     this.progressSnackRef = null;
 
-    // If an error is already visible, just update last message & don't stack errors
-    if (this.errorSnackRef) {
-      // Optional: replace the existing error snackbar text by dismissing & reopening,
-      // or just ignore subsequent errors.
-      this.errorSnackRef.dismiss();
-    }
+    this.dismissErrorSnack();
 
     const ref = this.snackBar.open(message, 'Dismiss', {
       duration: undefined,
@@ -1047,6 +802,7 @@ export class GenerateDescriptionsComponent implements OnInit {
     // If we're still generating, re-open the progress snackbar after the error
     // is dismissed.
     ref.afterDismissed().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+      if (this.errorSnackRef !== ref) return;
       this.errorSnackRef = null;
 
       if (this.generating() && this.lastProgressMessage) {
@@ -1055,6 +811,12 @@ export class GenerateDescriptionsComponent implements OnInit {
         this.closeProgressSnack();
       }
     });
+  }
+
+  private dismissErrorSnack(): void {
+    const ref = this.errorSnackRef;
+    this.errorSnackRef = null;
+    ref?.dismiss();
   }
 
   private getTeiEncodePromptTemplate(): string {
@@ -1079,221 +841,62 @@ export class GenerateDescriptionsComponent implements OnInit {
     this.imageListService.publishImageList();
   }
 
-  private handleApiFailure(settings: RequestSettings, result: any, stopGeneration: boolean, imageObj?: ImageData) {
-    const e = result?.error;
-    if (e) {
-      const msg = `Error from the ${settings.model?.provider} API: ${e.message ?? 'unknown error'}`.trim();
-      this.showAPIErrorMessage(msg);
-      if (stopGeneration) {
-        this.setGlobalGenerating(false);
-        if (imageObj !== undefined) {
-          this.setImageGenerating(imageObj, false);
-        }
-      }
-    }
-  }
-
+  /**
+   * Run a provider request and record usage and cost for its result.
+   * Return null after a provider failure or cancellation. Report failures through
+   * the error snackbar and suppress errors from an aborted request.
+   */
   private async runAiTask(
-    mode: 'image' | 'text',
-    settings: RequestSettings,
-    prompt: string,
-    stopOnError: boolean,
-    imageObj?: ImageData
-  ): Promise<{ text: string; usage: any; cost: number } | null> {
+    settings: RequestSettings, request: () => Promise<AiResult>, signal?: AbortSignal
+  ): Promise<{ text: string; usage?: AiUsage; cost: number } | null> {
     try {
-      if (mode === 'image' && !imageObj) {
-        throw new Error('runAiTask called with mode="image" but no imageObj provided');
-      }
+      if (signal?.aborted) return null;
+      const result = await request();
+      if (signal?.aborted) return null;
 
-      const result = (mode === 'image' && imageObj !== undefined)
-        ? await this.aiService.describeImage(settings, prompt, imageObj.base64Image)
-        : await this.aiService.responsesTextTask(settings, prompt);
-      // console.log(result);
       const text = result?.text ?? '';
-
       if (!text && result?.error) {
-        this.handleApiFailure(settings, result, stopOnError, imageObj);
+        this.showAPIErrorMessage(`Error from the ${settings.model.provider} API: ${result.error.message}`);
         return null;
       }
 
       const cost = this.costService.updateCostFromResponse(settings.model, result?.usage);
-
       return { text, usage: result?.usage, cost };
-    } catch (e) {
-      console.error(e);
-      this.showAPIErrorMessage(
-        `An unknown error occurred while communicating with the ${settings.model?.provider} API: ${e}`
-      );
-
-      if (stopOnError) {
-        this.setGlobalGenerating(false);
-      }
-      return null;
-    }
-  }
-
-  /**
-   * Runs a single-image multimodal AI request using the provider's Files API.
-   *
-   * This is a thin convenience wrapper around the existing Files API–based
-   * multi-image pipeline, restricted to exactly one image.
-   *
-   * Key characteristics:
-   * - The image is uploaded (or reused if already uploaded) via the Files API
-   *   and referenced by URI in the request instead of being sent inline.
-   * - The uploaded file is intentionally NOT deleted here, so that the same
-   *   file URI can be reused across multiple requests (e.g. transcription pass
-   *   followed by TEI encoding pass).
-   * - Cleanup of uploaded files must be handled by the caller once all passes
-   *   for the image are complete or when cancellation occurs.
-   *
-   * Cancellation behavior:
-   * - If an AbortSignal is provided and becomes aborted, the in-flight request
-   *   is aborted and this method returns `null` without surfacing an API error.
-   * - Aborted requests are treated as user-initiated cancellations rather than
-   *   failures.
-   *
-   * Error handling:
-   * - Provider errors are reported via the standard API error snackbar unless
-   *   the request was aborted.
-   * - When `stopOnError` is true, generation state is cleared on failure.
-   *
-   * This helper is only meant to be used for models that explicitly support
-   * Files API–based image handling.
-   *
-   * @param settings     Request settings including the selected model
-   * @param prompt       Fully constructed prompt text
-   * @param stopOnError  Whether a failure should stop generation immediately
-   * @param imageObj     The image to process
-   * @param signal       Optional AbortSignal used to cancel the request
-   * @returns The AI response text, token usage and cost, or null on failure
-   *          or cancellation
-   */
-  private async runAiTaskSingleImageFilesApi(
-    settings: RequestSettings,
-    prompt: string,
-    stopOnError: boolean,
-    imageObj: ImageData,
-    signal?: AbortSignal
-  ): Promise<{ text: string; usage: any; cost: number } | null> {
-    try {
-      if (signal?.aborted) {
-        return null;
-      }
-
-      const result = await this.aiService.describeImagesFilesApi(
-        settings,
-        prompt,
-        [imageObj],
-        { signal }
-      );
-
-      if (signal?.aborted) {
-        return null;
-      }
-
-      const text = result?.text ?? '';
-
-      if (!text && result?.error) {
-        // If cancelled, don't surface an API error snackbar.
-        if (!signal?.aborted) {
-          this.handleApiFailure(settings, result, stopOnError, imageObj);
-        }
-        return null;
-      }
-
-      const cost = this.costService.updateCostFromResponse(settings.model, result?.usage);
-
-      return { text, usage: result?.usage, cost };
-    } catch (e) {
-      // If the user cancelled, don’t show an error snackbar.
+    } catch (error) {
       if (!signal?.aborted) {
-        console.error(e);
+        console.error(error);
         this.showAPIErrorMessage(
-          `An unknown error occurred while communicating with the ${settings.model?.provider} API: ${e}`
+          `An unknown error occurred while communicating with the ${settings.model.provider} API: ${error}`
         );
-
-        if (stopOnError) {
-          this.setGlobalGenerating(false);
-          this.setImageGenerating(imageObj, false);
-        }
       }
       return null;
     }
   }
 
   /**
-   * Runs a multi-image AI request (either inline images or Files API images).
-   *
-   * @param signal Optional AbortSignal. When aborted, the request will stop waiting
-   *               and return `null` (and cleanup still runs).
-   *
-   * Cancellation behavior:
-   *  - If aborted mid-flight, we treat it as a user-cancelled operation and do not
-   *    surface an API error snackbar.
-   *  - Uploaded Files API objects are still deleted in `finally`.
+   * Run a multi-image Files API request and await best-effort upload cleanup.
+   * On abort, ask the provider to look up uploads that may still be in flight without
+   * a file ID on the image.
    */
-  private async runAiTaskBatchImages(
-    mode: 'inlineImages' | 'filesApiImages',
-    settings: RequestSettings,
-    prompt: string,
-    base64Images?: string[],
-    images?: ImageData[],
-    signal?: AbortSignal
-  ): Promise<{ text: string; usage: any; cost: number } | null> {
-    try {
-      let result: AiResult | null = null;
-
-      if (signal?.aborted) {
-        return null;
+  private runAiTaskBatchImages(
+    settings: RequestSettings, prompt: string, images: ImageData[], signal: AbortSignal
+  ) {
+    return this.runAiTask(settings, async () => {
+      try {
+        return await this.aiService.describeImagesFilesApi(settings, prompt, images, { signal });
+      } finally {
+        // On abort, the provider may still be tracking an upload without a file ID.
+        await Promise.allSettled(images
+          .filter(image => signal.aborted || image.filesApiId)
+          .map(image => this.aiService.deleteUploadedFile(image)));
       }
-
-      if (mode === 'inlineImages' && base64Images !== undefined) {
-        result = await this.aiService.describeImages(settings, prompt, base64Images);
-      } else if (mode === 'filesApiImages' && images !== undefined) {
-        try {
-          result = await this.aiService.describeImagesFilesApi(settings, prompt, images, { signal });
-        } finally {
-          // delete the uploaded files
-          await Promise.allSettled(
-            images
-              .filter(img => !!img.filesApiId)
-              .map(img => this.aiService.deleteUploadedFile(img))
-          );
-        }
-      } else {
-        throw new Error('Batch image mode and provided data does not match.');
-      }
-
-      if (signal?.aborted) {
-        return null;
-      }
-
-      const text = result?.text ?? '';
-      if (!text && result?.error) {
-        // If the user cancelled, don’t show an error snackbar.
-        if (!signal?.aborted) {
-          this.handleApiFailure(settings, result, false);
-        }
-        return null;
-      }
-
-      const cost = this.costService.updateCostFromResponse(settings.model, result?.usage);
-      return { text, usage: result?.usage, cost };
-    } catch (e) {
-      // If the user cancelled, don’t show an error snackbar.
-      if (!signal?.aborted) {
-        console.error(e);
-        this.showAPIErrorMessage(`An unknown error occurred while communicating with the ${settings.model?.provider} API: ${e}`);
-      }
-      return null;
-    }
+    }, signal);
   }
 
   private buildDescription(
     settings: RequestSettings,
     text: string,
-    usage: any,
+    usage: AiUsage | undefined,
     cost: number,
     language?: LanguageCode,
     teiEncoded?: boolean
@@ -1342,78 +945,22 @@ export class GenerateDescriptionsComponent implements OnInit {
   }
 
   /**
-   * Handles clicks on the global progress snackbar "Stop" action.
-   *
-   * Looped generation:
-   * - Immediately stops future iterations by clearing the global `generating` flag.
-   *
-   * Batch TEI generation (`taskType === 'transcriptionBatchTei'`):
-   * - Cancels all currently running batches:
-   *   - aborts the in-flight request via AbortController
-   *   - schedules best-effort deletion of any uploaded Files API images
-   * - Cancels all still-pending batches so they will not start.
-   * - Concurrent manual regenerations remain busy until cancelled requests settle.
-   *
-   * Sequential transcription + TEI encoding (`taskType === 'transcription'` with TEI enabled):
-   * - If the selected model supports the Files API:
-   *   - aborts the currently running Files API request (if any)
-   *   - immediately clears the image "generating" flag for responsive UI feedback
-   *   - schedules best-effort deletion of the currently uploaded Files API image
-   * - Inline-image requests (non–Files API models) cannot be aborted mid-flight;
-   *   they will stop at the next loop boundary as before.
-   *
-   * Design notes:
-   * - Aborting requests is best-effort and should never throw.
-   * - Cleanup of uploaded files must not block UI updates or cancellation.
-   * - This method intentionally does not surface error notifications when
-   *   cancellation occurs.
+   * Stop taking queued items, abort active Files API requests, and mark pending and
+   * active batches as cancelled. Inline requests already sent may finish.
+   * Generation stays busy until active requests and their cleanup settle.
    */
   private stopFromProgressSnack(): void {
-    const settings = this.settings.getSettings();
-
-    // Batched TEI-transcription
-    if (settings.taskType === 'transcriptionBatchTei') {
-      if (this.generatingAll()) {
-        this.setGlobalGenerating(false);
-      }
-      const results = this.batchResults.results();
-
-      // Cancel every concurrent request, as well as the automatic run's current batch.
-      const running = results.filter(r => r.status === 'generating');
-      for (const batch of running) {
-        // Fire-and-forget; cancelBatch() is async
-        void this.cancelBatch(batch.id);
-      }
-
-      // Cancel all still pending
-      const pending = results.filter(r => r.status === 'pending');
-      for (const p of pending) {
-        void this.cancelBatch(p.id);
-      }
-
-      return;
+    const run = this.bulkRun;
+    if (run) {
+      run.controller.abort();
+      this.closeProgressSnack();
     }
 
-    this.setGlobalGenerating(false);
-
-    // Single-image / sequential TEI 2-pass mode using Files API
-    if (settings.taskType === 'transcription' && settings.teiEncode && !!settings.model?.supportsFilesApi) {
-      const ctrl = this.teiAbortCtrl;
-      const img = this.teiAbortImage;
-
-      if (ctrl && !ctrl.signal.aborted) {
-        ctrl.abort();
-      }
-
-      if (img) {
-        // Responsive UX: clear generating flag immediately
-        this.setImageGenerating(img, false);
-
-        // Best-effort cleanup; should not throw or block
-        setTimeout(() => { void this.aiService.deleteUploadedFile(img); }, 250);
+    if (run?.batched || (!run && this.abortByBatchId.size > 0)) {
+      for (const batch of this.batchResults.results()) {
+        this.cancelBatch(batch.id);
       }
     }
-
   }
 
 }
