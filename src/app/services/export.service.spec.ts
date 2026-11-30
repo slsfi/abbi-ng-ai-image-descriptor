@@ -50,11 +50,11 @@ describe('ExportService', () => {
     })).toBe(`”It’s” ’ - — softhyphen 1/2 unit . . . o. s. v. ${ampersand} text\nhyphen-\nated`);
   });
 
-  it('escapes bare ampersands in TEI while preserving XML references and literal markup content', () => {
-    const input = '<p rend="A&B">A&B &amp; &#38; &#x26;<!-- A&B --><![CDATA[A&B]]><?test A&B?></p>';
+  it('escapes ampersands and angle brackets in TEI text and attributes', () => {
+    const input = '<p rend="A&B < C > D">A&B < 2 > 0 &amp; &lt; &gt; &#38; &#x26;<!-- <&> --><![CDATA[<&>]]><?test <&>?></p>';
 
     expect(service.normaliseCharacters(input, true)).toBe(
-      '<p rend="A&amp;B">A&amp;B &amp; &#38; &#x26;<!-- A&B --><![CDATA[A&B]]><?test A&B?></p>'
+      '<p rend="A&amp;B &lt; C &gt; D">A&amp;B &lt; 2 &gt; 0 &amp; &lt; &gt; &#38; &#x26;<!-- <&> --><![CDATA[<&>]]><?test <&>?></p>'
     );
   });
 
@@ -159,7 +159,7 @@ describe('ExportService', () => {
     const input = `<p n='1' rend='a > b'>He said "don't".</p>`;
 
     expect(service.normaliseCharacters(input, true)).toBe(
-      `<p n='1' rend='a > b'>He said ”don’t”.</p>`
+      `<p n='1' rend='a &gt; b'>He said ”don’t”.</p>`
     );
   });
 
@@ -174,7 +174,7 @@ describe('ExportService', () => {
     const input = '```xml\n<body>\n' + content + '\n</body>\n```';
 
     expect(service.normaliseCharacters(input, true)).toBe(
-      `<p><!-- "don't" --><![CDATA["don't"]]><seg rend="a > 'b'">He said ”don’t”.</seg></p>`
+      `<p><!-- "don't" --><![CDATA["don't"]]><seg rend="a &gt; 'b'">He said ”don’t”.</seg></p>`
     );
   });
 
@@ -271,14 +271,14 @@ describe('ExportService', () => {
   });
 
   it.each(['txt', 'txt-zip', 'csv', 'tab', 'tei-xml', 'tei-xml-lb', 'docx', 'docx-table'])(
-    'preserves ampersands and normalises quotes in %s exports of a plain result', async format => {
+    'preserves ampersands and angle brackets in %s exports of a plain result', async format => {
       const download = vi.spyOn(service as any, 'initiateDownload').mockImplementation(() => {});
       const active: DescriptionData = {
-        description: `Result: "It's" — A&B & a literal &amp;`,
+        description: `Result: "It's" — <p>A&B</p> & a literal &amp;`,
         model: 'test', inputTokens: 0, outputTokens: 0, cost: 0
       };
       const image: ImageData = {
-        id: 0, filename: 'A&B.png', uploadKey: 'upload-0', base64Image: '', height: 1, width: 1,
+        id: 0, filename: 'A&B<C>.png', uploadKey: 'upload-0', base64Image: '', height: 1, width: 1,
         descriptions: [{ ...active, description: 'Inactive result' }, active],
         activeDescriptionIndex: 1, generating: false
       };
@@ -308,22 +308,22 @@ describe('ExportService', () => {
         text = text.replaceAll('""', '"');
       }
 
-      expect(text).toContain('Result: ”It’s” — A&B & a literal &amp;');
+      expect(text).toContain('Result: ”It’s” — <p>A&B</p> & a literal &amp;');
       expect(text).not.toContain('Inactive result');
-      expect(active.description).toBe(`Result: "It's" — A&B & a literal &amp;`);
+      expect(active.description).toBe(`Result: "It's" — <p>A&B</p> & a literal &amp;`);
     }
   );
 
-  it('escapes bare ampersands in TEI batch exports without double-escaping references', async () => {
+  it('escapes ampersands and angle brackets in TEI batch exports', async () => {
     const download = vi.spyOn(service as any, 'initiateDownload').mockImplementation(() => {});
     service.generateXMLFromSingleBatch({
       id: 'batch-1', createdAt: '2026-11-30', taskType: 'transcriptionBatchTei', status: 'success',
-      imageIds: [0], batchIndex: 1, teiBody: '<p>A&B &amp; C</p>'
+      imageIds: [0], batchIndex: 1, teiBody: '<p>A&B &amp; C < 3 > 0 &lt; 1 &gt; 0</p>'
     });
     const blob = download.mock.calls[0][0] as Blob;
     const xml = new DOMParser().parseFromString(await blob.text(), 'application/xml');
 
     expect(xml.querySelector('parsererror')).toBeNull();
-    expect(xml.querySelector('body p')?.textContent).toBe('A&B & C');
+    expect(xml.querySelector('body p')?.textContent).toBe('A&B & C < 3 > 0 < 1 > 0');
   });
 });

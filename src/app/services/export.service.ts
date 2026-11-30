@@ -349,10 +349,10 @@ export class ExportService {
       imageCounter += 1;
       const description = this.normaliseForExport(this.getActiveDescription(imageObj), '\r\n', teiEncoded);
       if (teiEncoded) {
-        bodyStr += this.escapeTeiAmpersands(description) + '\r\n';
+        bodyStr += this.escapeTeiCharacters(description) + '\r\n';
       } else {
-        const facs = imageObj.filename.replaceAll('&', '&amp;');
-        const escapedDescription = description.replaceAll('&', '&amp;');
+        const facs = this.escapeXmlText(imageObj.filename);
+        const escapedDescription = this.escapeXmlText(description);
         bodyStr += '\t\t\t<pb n="' + imageCounter + '" facs="' + facs + '"/>\r\n';
         bodyStr += '\t\t\t<p>\r\n';
         bodyStr += `\t\t\t\t${useLb ? '<lb break="line"/>' : ''}` + escapedDescription.replaceAll('\r\n', `\r\n\t\t\t\t${useLb ? '<lb break="line"/>' : ''}`);
@@ -375,7 +375,7 @@ export class ExportService {
     trimmedBody = trimmedBody.trim() + '\r\n';
 
     let contentStr = this.getTeiHeader(filename);
-    contentStr += this.escapeTeiAmpersands(trimmedBody);
+    contentStr += this.escapeTeiCharacters(trimmedBody);
     contentStr += this.getTeiTrailer();
     return contentStr;
   }
@@ -386,7 +386,7 @@ export class ExportService {
     contentStr += '\t<teiHeader>\r\n';
     contentStr += '\t\t<fileDesc>\r\n';
     contentStr += '\t\t\t<titleStmt>\r\n';
-    contentStr += '\t\t\t\t<title>' + filename.replaceAll('&', '&amp;') + '</title>\r\n';
+    contentStr += '\t\t\t\t<title>' + this.escapeXmlText(filename) + '</title>\r\n';
     contentStr += '\t\t\t</titleStmt>\r\n';
     contentStr += '\t\t\t<publicationStmt>\r\n';
     contentStr += '\t\t\t\t<publisher></publisher>\r\n';
@@ -408,14 +408,26 @@ export class ExportService {
     return contentStr;
   }
 
+  private escapeXmlText(text: string): string {
+    return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  }
+
   /**
-   * Escapes bare ampersands in TEI text and attributes while preserving
-   * XML references, comments, CDATA, and processing instructions.
+   * Escapes ampersands and angle brackets in TEI text and attribute values.
+   * Preserves tags, XML references, comments, CDATA, and processing instructions.
    */
-  private escapeTeiAmpersands(text: string): string {
+  private escapeTeiCharacters(text: string): string {
+    const escapeText = (value: string) => value.replace(
+      /[<>]|&(?!amp;|lt;|gt;|apos;|quot;|#\d+;|#x[\da-fA-F]+;)/g,
+      character => this.escapeXmlText(character)
+    );
+
     return text.replace(
-      /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|&(?!amp;|lt;|gt;|apos;|quot;|#\d+;|#x[\da-fA-F]+;)/g,
-      match => match === '&' ? '&amp;' : match
+      /(<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>)|(<\/?[\p{L}_:][\p{L}\p{N}\p{M}_.:·-]*(?:\s+[^\s<>'"/=]+\s*=\s*(?:"[^"]*"|'[^']*'))*\s*\/?>)|[^<]+|</gu,
+      (token, verbatim: string | undefined, tag: string | undefined) => {
+        if (verbatim) return verbatim;
+        return tag ? tag.replace(/"[^"]*"|'[^']*'/g, escapeText) : escapeText(token);
+      }
     );
   }
 
@@ -656,7 +668,7 @@ export class ExportService {
     // Correct a transcription artifact at line endings.
     text = text.replaceAll('¬\n', '-\n');
     if (teiEncoded) {
-      text = this.escapeTeiAmpersands(text);
+      text = this.escapeTeiCharacters(text);
     }
 
     if (normaliseHyphensToEnDashes) {
