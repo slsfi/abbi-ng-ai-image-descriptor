@@ -11,6 +11,7 @@ export interface PostprocessingSettings {
   encodeLineBreakTypes: boolean;
   stripShortPlainItalicHiTags: boolean;
   addNoteIds: boolean;
+  wrapDelAddInSubst: boolean;
 }
 
 export interface RequestSettings extends PostprocessingSettings {

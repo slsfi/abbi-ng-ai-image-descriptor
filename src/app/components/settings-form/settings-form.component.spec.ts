@@ -187,6 +187,32 @@ describe('SettingsFormComponent', () => {
     expect(findSwitch()?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('enables substitution wrapping by default for TEI transcription and retains the opt-out', async () => {
+    const root: HTMLElement = fixture.nativeElement;
+    const findSwitch = () => Array.from(root.querySelectorAll('mat-slide-toggle'))
+      .find(toggle => toggle.textContent?.trim() === 'Wrap adjacent <del> and <add> in <subst>')
+      ?.querySelector<HTMLButtonElement>('button[role="switch"]');
+
+    expect(findSwitch()).toBeUndefined();
+    settings.updateSelectedTaskType('transcription');
+    await fixture.whenStable();
+    expect(findSwitch()).toBeUndefined();
+
+    settings.updateTeiEncode(true);
+    await fixture.whenStable();
+    expect(findSwitch()?.getAttribute('aria-checked')).toBe('true');
+    findSwitch()!.click();
+    await fixture.whenStable();
+    expect(settings.getSettings().wrapDelAddInSubst).toBe(false);
+
+    settings.updateTeiEncode(false);
+    await fixture.whenStable();
+    expect(findSwitch()).toBeUndefined();
+    settings.updateSelectedTaskType('transcriptionBatchTei');
+    await fixture.whenStable();
+    expect(findSwitch()?.getAttribute('aria-checked')).toBe('false');
+  });
+
   it('renders task, model, and batch-size changes from the existing signals', async () => {
     settings.updateSelectedTaskType('transcriptionBatchTei');
     await fixture.whenStable();

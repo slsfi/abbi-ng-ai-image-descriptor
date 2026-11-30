@@ -31,6 +31,7 @@ function createSettings(overrides: Partial<RequestSettings> = {}): RequestSettin
     encodeLineBreakTypes: true,
     stripShortPlainItalicHiTags: true,
     addNoteIds: true,
+    wrapDelAddInSubst: true,
     normaliseHyphensToEnDashes: true,
     normaliseEmDashesToEnDashes: true,
     replaceLikelyFractions: true,
