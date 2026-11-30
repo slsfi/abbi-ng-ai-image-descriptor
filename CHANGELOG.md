@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Added
 
 - Edit description dialog: a button for rotating the image preview 90° clockwise on each click.
-- A parallel processing selector for bulk generation. Choose how many images or TEI batches to process at a time, from 1 to 5. The default is 1.
+- A parallel processing selector for bulk generation. Choose how many images or TEI batches to process at a time, from 1 to 10. The default is 1.
 
 ### Changed
 

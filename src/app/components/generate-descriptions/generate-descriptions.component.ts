@@ -92,7 +92,7 @@ export class GenerateDescriptionsComponent implements OnInit {
   readonly exporting = signal(false);
   readonly generating = signal(false);
   readonly generatingAll = signal(false);
-  readonly parallelProcessingOptions = [1, 2, 3, 4, 5];
+  readonly parallelProcessingOptions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   readonly parallelProcessing = signal(1);
   readonly parallelProcessingTooltip = computed(() => {
     switch (this.settings.selectedTaskType()) {

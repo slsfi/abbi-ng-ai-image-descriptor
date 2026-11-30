@@ -337,34 +337,35 @@ describe('GenerateDescriptionsComponent', () => {
   });
 
   it('uses the selected limit and refills a slot when an image finishes out of order', async () => {
-    const images = Array.from({ length: 6 }, () => image());
+    const images = Array.from({ length: 11 }, () => image());
     await showImages(...images);
     const select = await TestbedHarnessEnvironment.loader(fixture).getHarness(MatSelectHarness);
     expect(await select.getValueText()).toBe('1');
     await select.open();
     expect(await Promise.all((await select.getOptions()).map(option => option.getText())))
-      .toEqual(['1', '2', '3', '4', '5']);
-    await select.clickOptions({ text: '5' });
+      .toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+    await select.clickOptions({ text: '10' });
 
     const requests = images.map(() => deferred<AiResult>());
     for (const request of requests) ai.describeImage.mockReturnValueOnce(request.promise);
     const run = component.generateAll();
-    expect(ai.describeImage).toHaveBeenCalledTimes(5);
+    expect(ai.describeImage).toHaveBeenCalledTimes(10);
     expect(await select.isDisabled()).toBe(true);
-    expect(snackBar.open.mock.lastCall?.[0]).toBe('0/6 images processed, 5 active');
+    expect(snackBar.open.mock.lastCall?.[0]).toBe('0/11 images processed, 10 active');
 
     requests[1].resolve({ text: 'Second result' });
-    await vi.waitFor(() => expect(ai.describeImage).toHaveBeenCalledTimes(6));
+    await vi.waitFor(() => expect(ai.describeImage).toHaveBeenCalledTimes(11));
     await fixture.whenStable();
     expectText(images[1], 'Second result', 13);
     expect(row(images[0]).querySelector('mat-spinner')).not.toBeNull();
-    expect(snackBar.open.mock.lastCall?.[0]).toBe('1/6 images processed, 5 active');
+    expect(snackBar.open.mock.lastCall?.[0]).toBe('1/11 images processed, 10 active');
 
-    requests.forEach((request, index) => request.resolve({ text: `Image ${index + 1}` }));
+    const results = images.map((_, index) => `Image ${index + 1}`);
+    results[1] = 'Second result';
+    requests.forEach((request, index) => request.resolve({ text: results[index] }));
     await run;
     await fixture.whenStable();
-    expect(imageList.imageList.map(image => image.descriptions[0].description))
-      .toEqual(['Image 1', 'Second result', 'Image 3', 'Image 4', 'Image 5', 'Image 6']);
+    expect(imageList.imageList.map(image => image.descriptions[0].description)).toEqual(results);
     expect(await select.isDisabled()).toBe(false);
   });
 
