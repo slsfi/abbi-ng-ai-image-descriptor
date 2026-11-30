@@ -2,7 +2,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { TestbedHarnessEnvironment } from '@angular/cdk/testing/testbed';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
-import { MatSelectHarness } from '@angular/material/select/testing';
+import { MatSliderHarness } from '@angular/material/slider/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatTooltipHarness } from '@angular/material/tooltip/testing';
 import { Subject } from 'rxjs';
@@ -318,7 +318,7 @@ describe('GenerateDescriptionsComponent', () => {
     await showImages(image());
     const loader = TestbedHarnessEnvironment.loader(fixture);
     const expectTooltip = async (text: string) => {
-      const tooltip = await loader.getHarness(MatTooltipHarness.with({ selector: 'mat-select' }));
+      const tooltip = await loader.getHarness(MatTooltipHarness.with({ selector: 'mat-slider' }));
       await tooltip.show();
       await vi.waitFor(async () => expect(await tooltip.getTooltipText()).toContain(text));
       await tooltip.hide();
@@ -339,18 +339,20 @@ describe('GenerateDescriptionsComponent', () => {
   it('uses the selected limit and refills a slot when an image finishes out of order', async () => {
     const images = Array.from({ length: 11 }, () => image());
     await showImages(...images);
-    const select = await TestbedHarnessEnvironment.loader(fixture).getHarness(MatSelectHarness);
-    expect(await select.getValueText()).toBe('1');
-    await select.open();
-    expect(await Promise.all((await select.getOptions()).map(option => option.getText())))
-      .toEqual(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
-    await select.clickOptions({ text: '10' });
+    const slider = await TestbedHarnessEnvironment.loader(fixture).getHarness(MatSliderHarness);
+    const thumb = await slider.getEndThumb();
+    expect(await thumb.getValue()).toBe(1);
+    expect(await slider.getMinValue()).toBe(1);
+    expect(await slider.getMaxValue()).toBe(10);
+    expect(await slider.getStep()).toBe(1);
+    await thumb.setValue(10);
+    expect(fixture.nativeElement.querySelector('.parallel-processing-value').textContent.trim()).toBe('10');
 
     const requests = images.map(() => deferred<AiResult>());
     for (const request of requests) ai.describeImage.mockReturnValueOnce(request.promise);
     const run = component.generateAll();
     expect(ai.describeImage).toHaveBeenCalledTimes(10);
-    expect(await select.isDisabled()).toBe(true);
+    expect(await thumb.isDisabled()).toBe(true);
     expect(snackBar.open.mock.lastCall?.[0]).toBe('0/11 images processed, 10 active');
 
     requests[1].resolve({ text: 'Second result' });
@@ -366,7 +368,7 @@ describe('GenerateDescriptionsComponent', () => {
     await run;
     await fixture.whenStable();
     expect(imageList.imageList.map(image => image.descriptions[0].description)).toEqual(results);
-    expect(await select.isDisabled()).toBe(false);
+    expect(await thumb.isDisabled()).toBe(false);
   });
 
   it('shows the provider rate-limit error and clears the row flag once', async () => {

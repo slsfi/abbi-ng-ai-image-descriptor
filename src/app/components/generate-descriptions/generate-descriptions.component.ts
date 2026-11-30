@@ -7,13 +7,12 @@ import { AsyncPipe, NgTemplateOutlet } from '@angular/common';
 import { ClipboardModule } from '@angular/cdk/clipboard';
 import { MatButtonModule } from '@angular/material/button';
 import { MatDialog } from '@angular/material/dialog';
-import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatIconModule } from '@angular/material/icon';
 import { MatPaginator, MatPaginatorModule,
          PageEvent
         } from '@angular/material/paginator';
 import { MatProgressSpinnerModule } from '@angular/material/progress-spinner';
-import { MatSelectModule } from '@angular/material/select';
+import { MatSliderModule } from '@angular/material/slider';
 import { MatSnackBar, MatSnackBarRef,
          TextOnlySnackBar
         } from '@angular/material/snack-bar';
@@ -57,11 +56,10 @@ type BulkRun = {
     ClipboardModule,
     MatButtonModule,
     MatIconModule,
-    MatFormFieldModule,
     MatPaginator,
     MatPaginatorModule,
     MatProgressSpinnerModule,
-    MatSelectModule,
+    MatSliderModule,
     MatTableModule,
     MatTooltipModule,
     BatchResultsComponent,
@@ -92,7 +90,6 @@ export class GenerateDescriptionsComponent implements OnInit {
   readonly exporting = signal(false);
   readonly generating = signal(false);
   readonly generatingAll = signal(false);
-  readonly parallelProcessingOptions = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
   readonly parallelProcessing = signal(1);
   readonly parallelProcessingTooltip = computed(() => {
     switch (this.settings.selectedTaskType()) {

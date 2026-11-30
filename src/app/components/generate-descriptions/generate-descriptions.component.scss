@@ -26,7 +26,20 @@
   flex-wrap: wrap;
 
   .parallel-processing {
-    width: 11.5rem;
+    display: flex;
+    flex-direction: column;
+    margin-left: 1rem;
+    max-width: 100%;
+    width: 15rem;
+
+    .parallel-processing-label {
+      display: flex;
+      justify-content: space-between;
+    }
+
+    mat-slider {
+      margin: 0;
+    }
   }
 }
 

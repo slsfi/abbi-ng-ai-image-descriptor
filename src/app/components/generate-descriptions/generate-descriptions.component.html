@@ -5,20 +5,30 @@
 @let generatingAll = this.generatingAll();
 @let exporting = this.exporting();
 
-<ng-template #parallelProcessingSelect>
-  <mat-form-field appearance="outline" subscriptSizing="dynamic" class="parallel-processing">
-    <mat-label>Parallel processing</mat-label>
-    <mat-select
-      [value]="parallelProcessing()"
-      (selectionChange)="parallelProcessing.set($event.value)"
+<ng-template #parallelProcessingSlider>
+  <div class="parallel-processing">
+    <div class="parallel-processing-label">
+      <label for="parallel-processing">Parallel processing:</label>
+      <span class="parallel-processing-value">{{ parallelProcessing() }}</span>
+    </div>
+    <mat-slider
+      [min]="1"
+      [max]="10"
+      [step]="1"
+      [discrete]="true"
+      [showTickMarks]="true"
       [disabled]="generating"
       [matTooltip]="parallelProcessingTooltip()"
     >
-      @for (count of parallelProcessingOptions; track count) {
-        <mat-option [value]="count">{{ count }}</mat-option>
-      }
-    </mat-select>
-  </mat-form-field>
+      <input matSliderThumb
+        id="parallel-processing"
+        aria-describedby="parallel-processing-description"
+        [value]="parallelProcessing()"
+        (valueChange)="parallelProcessing.set($event)"
+      >
+    </mat-slider>
+    <span id="parallel-processing-description" hidden>{{ parallelProcessingTooltip() }}</span>
+  </div>
 </ng-template>
 
 @if (imageList.length == 0) {
@@ -33,7 +43,7 @@
           (click)="generateAll()"
           [disabled]="generating || generatingAll"
         >Generate TEI transcriptions ({{ imageList.length }} {{ (imageList.length > 1) ? 'images' : 'image' }})</button>
-        <ng-container [ngTemplateOutlet]="parallelProcessingSelect"></ng-container>
+        <ng-container [ngTemplateOutlet]="parallelProcessingSlider"></ng-container>
       </div>
 
       <div class="buttons-row">
@@ -65,7 +75,7 @@
           (click)="generateAll()"
           [disabled]="generating"
         >Generate all ({{ imageList.length }} {{ (imageList.length > 1) ? 'images' : 'image' }})</button>
-        <ng-container [ngTemplateOutlet]="parallelProcessingSelect"></ng-container>
+        <ng-container [ngTemplateOutlet]="parallelProcessingSlider"></ng-container>
       </div>
       <div class="buttons-row">
         <button matButton="outlined"
