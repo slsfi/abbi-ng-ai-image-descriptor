@@ -552,11 +552,34 @@ describe('GoogleService', () => {
     it('does not generate if an image upload fails', async () => {
       const { service, createSpy, files } = mockInteraction();
       files.upload.mockRejectedValue(new Error('Upload failed.'));
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const result = await service.describeImagesWithFilesApi(createSettings(), 'Prompt', [createImage()]);
 
       expect(result.error).toEqual({ code: 400, message: 'Failed to upload image at index 0.' });
+      expect(createSpy).not.toHaveBeenCalled();
+    });
+
+    it('returns the Google billing message when a Files API upload is rejected', async () => {
+      const { service, createSpy, files } = mockInteraction();
+      const message = 'Your prepayment credits are depleted. Please go to AI Studio at '
+        + 'https://aistudio.google.com/projects to manage your project and billing. '
+        + 'Learn more at https://aistudio.google.com/docs/billing#prepay.';
+      const error = new ApiError({
+        status: 402,
+        message: JSON.stringify({ error: { code: 402, message: `${message} `, status: 'RESOURCE_EXHAUSTED' } }),
+      });
+      files.upload.mockRejectedValue(error);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const result = await service.describeImagesWithFilesApi(
+        createSettings({ taskType: 'transcriptionBatchTei' }),
+        'Transcribe this page.',
+        [createImage()],
+        { signal: new AbortController().signal },
+      );
+
+      expect(result.error).toEqual({ code: 402, message });
       expect(createSpy).not.toHaveBeenCalled();
     });
   });
