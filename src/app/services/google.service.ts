@@ -335,6 +335,7 @@ export class GoogleService {
    * - If ImageData already contains cached Files API identifiers (filesApiId/Uri) for Google,
    *   the method validates the file still exists via files.get and refreshes metadata.
    * - Otherwise it uploads the (resized) image bytes to Files API.
+   * - Upload API errors propagate to the caller for formatting.
    *
    * Cancellation:
    * - If `options.signal` is aborted, this method throws AbortError to allow the caller
@@ -420,24 +421,20 @@ export class GoogleService {
        * complete and create a file. We want to learn its id for
        * best-effort deletion.
        */
-      const rawUpload = this.client.files.upload({
+      const upload = this.client.files.upload({
         file: converted.blob,
         config: { mimeType: converted.mimeType },
-      }) as Promise<File>;
-
-      // Normalize to the minimal shape we need and track it.
-      const tracked: Promise<GoogleFilesApiUploadedFile | null> = rawUpload.then((u) => {
+      }).then((u) => {
         if (!u?.name || !u?.uri) return null;
         return {
           name: u.name,
           uri: u.uri,
           mimeType: u.mimeType ?? converted.mimeType,
         };
-      }).catch((e) => {
-        console.warn('upload promise rejected', e);
-        return null;
       });
 
+      // Cleanup only needs metadata for uploads that create a file.
+      const tracked = upload.catch(() => null);
       this.uploadByImageId.set(image.uploadKey, tracked);
 
       // IMPORTANT: do NOT delete immediately; keep for a short TTL
@@ -445,7 +442,7 @@ export class GoogleService {
       scheduleUploadEntryCleanup(this.uploadByImageId, image.uploadKey, tracked, 60_000);
 
       // For the normal generation flow, we still want to stop waiting immediately on cancel.
-      const uploaded = await abortable(tracked, signal);
+      const uploaded = await abortable(upload, signal);
       if (!uploaded) return null;
 
       // Cache fields on ImageData
@@ -463,7 +460,7 @@ export class GoogleService {
 
       return uploaded;
     } catch (e) {
-      if (e instanceof DOMException && e.name === 'AbortError') {
+      if (e instanceof ApiError || (e instanceof DOMException && e.name === 'AbortError')) {
         throw e;
       }
       console.error('Failed to upload file via Google Files API:', e);
