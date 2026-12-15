@@ -20,10 +20,10 @@ export class CostService {
   updateCostFromResponse(model?: Model, usage?: AiUsage): number {
     if (!model || !usage) return 0;
 
-    const inTokens = usage.inputTokens ?? 0;
-    const outTokens = usage.outputTokens ?? 0;
-    const inputCost: number = (inTokens / 1000000.0) * resolvePerMTokensPrice(model.inputPrice, inTokens);
-    const outputCost: number = (outTokens / 1000000.0) * resolvePerMTokensPrice(model.outputPrice, outTokens);
+    const inputTokens = usage.inputTokens ?? 0;
+    const outputTokens = usage.outputTokens ?? 0;
+    const inputCost = (inputTokens / 1_000_000) * resolvePerMTokensPrice(model.inputPrice, inputTokens);
+    const outputCost = (outputTokens / 1_000_000) * resolvePerMTokensPrice(model.outputPrice, inputTokens);
     const total = inputCost + outputCost;
 
     this.addCost(total);
