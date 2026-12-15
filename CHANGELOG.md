@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Deps: update `fflate` to 0.8.4.
 - Deps: update `openai` to 7.74.1.
 - Deps (dev): update `jsdom` to 31.3.0.
+- Deps: update transitive dependencies.
 
 ### Fixed
 
