@@ -8,28 +8,33 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+
+
+## [4.9.0] – 2026-12-15
+
 ### Changed
 
-- Disable prompt cache reads and writes for all OpenAI requests, including transcription and TEI encoding.
-- Opt out of prompt cache writes for Gemini 4 through per-model settings.
-- Restructure the single-page TEI prompt layout to send the shared instructions first, followed by the raw transcription and page image.
-- Update `nginx` to 1.30.9.
-- Deps: update `@angular/core`, `@angular/cdk`, and `@angular/material` to 22.3.3, and `@angular/cli` to 22.3.1.
-- Deps: update `@google/genai` to 3.9.0.
-- Deps: update `fflate` to 0.8.4.
-- Deps: update `openai` to 7.74.1.
-- Deps (dev): update `jsdom` to 31.3.0.
-- Deps: update transitive dependencies.
+- Disable prompt cache reads and writes for all OpenAI requests, including transcription and TEI encoding. ([bea5b3a](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/bea5b3ae80324a629f9e3dfa3907a3161c86dc61), [089bbd4](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/089bbd4efb9e5d60ade694a22d31a5e30a87eb12))
+- Opt out of prompt cache writes for Gemini 4 through per-model settings. ([089bbd4](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/089bbd4efb9e5d60ade694a22d31a5e30a87eb12))
+- Restructure the single-page TEI prompt layout to send the shared instructions first, followed by the raw transcription and page image. ([089bbd4](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/089bbd4efb9e5d60ade694a22d31a5e30a87eb12))
+- Clarify README.md. ([108cffd](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/108cffd17ab2142eea485d18493783afac2e9f9f))
+- Update `nginx` to 1.30.9. ([918c8b7](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/918c8b7a6be0ef1dc55d2a4cf3e5b5a2af62c827))
+- Deps: update `@angular/core`, `@angular/cdk`, and `@angular/material` to 22.3.3, and `@angular/cli` to 22.3.1. ([affb190](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/affb1901558b263cb709e5d086afe82b99197268))
+- Deps: update `@google/genai` to 3.9.0. ([089bbd4](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/089bbd4efb9e5d60ade694a22d31a5e30a87eb12))
+- Deps: update `fflate` to 0.8.4. ([dfaf00b](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/dfaf00b89dc4a45babc6d960f6e39c44fc35cdb3))
+- Deps: update `openai` to 7.74.1. ([d443620](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/d4436207c7ae16bfa88ff390ee5ebf417e17e2a4))
+- Deps (dev): update `jsdom` to 31.3.0. ([2c5d5de](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/2c5d5deacc0b983f392a7ec3666e42baf6dab730))
+- Deps: update transitive dependencies. ([8534ffe](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/8534ffe0ece7b1f86a2e2e1bf3491a92c784f622))
 
 ### Fixed
 
-- Show the Google Files API error message in the snackbar when an image upload fails before transcription, including billing details when prepaid credits run out.
-- Use prompt token counts to select the output pricing tier in the API cost estimate.
+- Show the Google Files API error message in the snackbar when an image upload fails before transcription, including billing details when prepaid credits run out. ([673b0f5](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/673b0f5ead83b12904ff62fc55347c62c9de891c))
+- Use prompt token counts to select the output pricing tier in the API cost estimate. ([c2d605c](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/c2d605c70201fce207054e4d50504c963a0628e2))
 
 ### Removed
 
-- The `gemini-4-argon` model since it has been deprecated by Google. `gemini-4-neon` replaces it as the default model for transcription tasks.
-- The `gpt-4.1` model.
+- The `gemini-4-argon` model since it has been deprecated by Google. `gemini-4-neon` replaces it as the default model for transcription tasks. ([e27517e](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/e27517eb1a0b785e6f892766e0c2e0ba6d6ad19b))
+- The `gpt-4.1` model. ([e0a11a8](https://github.com/slsfi/abbi-ng-ai-image-descriptor/commit/e0a11a82e38f0eae6fb55756adf0a21d0e81645c))
 
 
 
@@ -766,7 +771,8 @@ Initial release.
 
 
 
-[unreleased]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.8.0...HEAD
+[unreleased]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.9.0...HEAD
+[4.9.0]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.8.0...4.9.0
 [4.8.0]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.7.0...4.8.0
 [4.7.0]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.6.0...4.7.0
 [4.6.0]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/compare/4.5.0...4.6.0
