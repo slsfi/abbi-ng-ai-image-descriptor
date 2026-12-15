@@ -75,7 +75,7 @@ export const TASK_CONFIGS: TaskTypeConfig[] = [
       singular: 'transcription',
       plural: 'transcriptions'
     },
-    defaultModel: 'gemini-4-argon',
+    defaultModel: 'gemini-4-neon',
     variants: [
       {
         id: 'default',
@@ -99,7 +99,7 @@ export const TASK_CONFIGS: TaskTypeConfig[] = [
       singular: 'TEI transcription (batched)',
       plural: 'TEI transcriptions (batched)'
     },
-    defaultModel: 'gemini-4-argon',
+    defaultModel: 'gemini-4-neon',
     variants: [
       {
         id: 'default',
