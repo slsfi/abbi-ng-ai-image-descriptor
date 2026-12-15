@@ -1,8 +1,8 @@
 # aBBi – AI-generated image descriptions
 
-aBBi (“AI-bildbeskrivningar”) is a web app for generating alt texts for images and transcribing text in images using AI. It can also TEI ([Text Encoding Initiative](https://tei-c.org/)) XML encode the transcriptions. It currently supports OpenAI and Google models with vision capabilities. You need an OpenAI or Google Gemini API key to use the tool. It is a frontend app without the need of a backend.
+aBBi (from Swedish “AI-bildbeskrivningar”: AI image descriptions) is a web app for generating alt texts for images and transcribing text in images using AI. It can also TEI ([Text Encoding Initiative](https://tei-c.org/)) XML encode the transcriptions. It currently supports OpenAI and Google models with vision capabilities. You need an OpenAI or Google Gemini API key to use the tool. It is a frontend app without the need of a backend.
 
-You can create OpenAI API keys on the [OpenAI API Platform](https://platform.openai.com/api-keys) and Google Gemini API keys in [Google AI Studio](https://aistudio.google.com/). The app does not currently support Vertex AI.
+You can create OpenAI API keys on the [OpenAI API Platform](https://platform.openai.com/api-keys) and Google Gemini API keys in [Google AI Studio](https://aistudio.google.com/). The app does not currently support Google’s Vertex AI.
 
 Data use depends on your provider, API usage tier, region and data-sharing settings:
 
@@ -59,7 +59,7 @@ Images in the screenshot: Zacharias Topelius Skrifter, SLS.
 
 ## Deploy with Docker Compose
 
-Download [`compose.yaml`][compose.yaml] into its own folder and run the following command from that folder:
+Install and run [Docker][docker]. Download [`compose.yaml`][compose.yaml] into its own folder and run the following command from that folder:
 
 ```sh
 docker compose up -d
@@ -132,7 +132,7 @@ Finally, perform a clean installation from the updated lockfile and verify the a
 
 ```
 npm ci
-npm test -- --watch=false
+npm run test:ci
 npm run build
 ```
 
