@@ -2,7 +2,7 @@ import { Model } from '../../app/types/model.types'
 import { TaskTypeId } from './prompts';
 
 export type ModelProvider = 'OpenAI' | 'Google';
-export type ModelId = 'gpt-4.1' | 'gpt-6.1-terra' | 'gpt-6.2-sol' | 'gemini-3.8-flash' | 'gemini-3.1-pro-preview' | 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-carbon';
+export type ModelId = 'gpt-6.1-terra' | 'gpt-6.2-sol' | 'gemini-3.8-flash' | 'gemini-3.1-pro-preview' | 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-carbon';
 
 // provider = name of model creator
 // name = display name of the model
@@ -38,19 +38,6 @@ export type ModelId = 'gpt-4.1' | 'gpt-6.1-terra' | 'gpt-6.2-sol' | 'gemini-3.8-
 // Google GenAI SDK for TypeScript and JavaScript: https://googleapis.github.io/js-genai/release_docs/index.html
 
 export const MODELS: Model[] = [
-  {
-    provider: 'OpenAI',
-    name: 'GPT-4.1',
-    id: 'gpt-4.1',
-    description: 'A high-quality non-reasoning model for generating clear, accurate, and well-structured alt text.',
-    inputPrice: 2.0,
-    outputPrice: 8.0,
-    supportedTaskTypes: ['altText', 'transcription'],
-    url: 'https://developers.openai.com/api/docs/models/gpt-4.1',
-    parameters: {
-      imageDetail: 'high'
-    }
-  },
   {
     provider: 'OpenAI',
     name: 'GPT-6.1 Terra',

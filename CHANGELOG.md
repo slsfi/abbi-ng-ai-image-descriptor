@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 ### Removed
 
 - The `gemini-4-argon` model since it has been deprecated by Google. `gemini-4-neon` replaces it as the default model for transcription tasks.
+- The `gpt-4.1` model.
 
 
 
