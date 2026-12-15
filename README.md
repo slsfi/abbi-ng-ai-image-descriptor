@@ -1,6 +1,6 @@
 # aBBi – AI-generated image descriptions
 
-aBBi (from Swedish “AI-bildbeskrivningar”: AI image descriptions) is a web app for generating alt texts for images and transcribing text in images using AI. It can also TEI ([Text Encoding Initiative](https://tei-c.org/)) XML encode the transcriptions. It currently supports OpenAI and Google models with vision capabilities. You need an OpenAI or Google Gemini API key to use the tool. It is a frontend app without the need of a backend.
+aBBi (from Swedish “AI-bildbeskrivningar”, AI image descriptions) is a web app for generating alt texts for images and transcribing text in images using AI. It can also TEI ([Text Encoding Initiative](https://tei-c.org/)) XML encode the transcriptions. It currently supports OpenAI and Google models with vision capabilities. You need an OpenAI or Google Gemini API key to use the tool. It is a frontend app without the need of a backend.
 
 You can create OpenAI API keys on the [OpenAI API Platform](https://platform.openai.com/api-keys) and Google Gemini API keys in [Google AI Studio](https://aistudio.google.com/). The app does not currently support Google’s Vertex AI.
 
