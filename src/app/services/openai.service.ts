@@ -317,10 +317,10 @@ export class OpenAiService {
     };
   }
 
-  /** Builds shared storage, reasoning and temperature options for image and text requests. */
+  /** Builds shared options for image and text requests. */
   private buildResponseRequestOptions(
     settings: RequestSettings
-  ): Pick<ResponseCreateParamsNonStreaming, 'store' | 'reasoning' | 'temperature'> {
+  ): Pick<ResponseCreateParamsNonStreaming, 'store' | 'reasoning' | 'temperature' | 'prompt_cache_options'> {
     const reasoningEffort: ReasoningEffort = settings.reasoningEffort ?? settings.model.parameters?.reasoningEffort ?? null;
     const supportsTemperature = isTemperatureSupportedForModel(
       settings.model,
@@ -330,6 +330,8 @@ export class OpenAiService {
 
     return {
       store: false,
+      // Explicit mode without cache breakpoints disables prompt caching.
+      ...(settings.taskType === 'altText' ? { prompt_cache_options: { mode: 'explicit' } } : {}),
       ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
       ...(supportsTemperature && settings.temperature !== null ? { temperature: settings.temperature } : {})
     };

@@ -1,3 +1,4 @@
+import { getModelsForTaskType } from '../../assets/config/models';
 import { OpenAiService } from './openai.service';
 import { ImageData } from '../types/image-data.types';
 import { RequestSettings } from '../types/settings.types';
@@ -60,6 +61,28 @@ function createImage(overrides: Partial<ImageData> = {}): ImageData {
 }
 
 describe('OpenAiService', () => {
+  it.each(getModelsForTaskType('altText').filter(model => model.provider === 'OpenAI'))(
+    'disables prompt caching for alt text on $name', async model => {
+      const service = new OpenAiService();
+      const createSpy = vi.fn().mockResolvedValue({ output_text: 'ok' });
+      (service as any).client = { responses: { create: createSpy } };
+      const imageUrl = 'data:image/png;base64,AAAA';
+
+      await service.describeImage(createSettings({ model }), 'Prompt', imageUrl);
+
+      const payload = createSpy.mock.lastCall![0];
+      expect(payload.prompt_cache_options).toEqual({ mode: 'explicit' });
+      expect(payload.input).toEqual([{
+        type: 'message',
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'Prompt' },
+          { type: 'input_image', image_url: imageUrl, detail: expect.any(String) },
+        ],
+      }]);
+    }
+  );
+
   describe('text-only requests', () => {
     function mockTextResponse() {
       const service = new OpenAiService();
@@ -81,6 +104,7 @@ describe('OpenAiService', () => {
         model: createSettings().model.id,
         input: 'Translate this text.',
         store: false,
+        prompt_cache_options: { mode: 'explicit' },
         reasoning: { effort: 'low' },
         temperature: 0.7,
       });
@@ -260,6 +284,7 @@ describe('OpenAiService', () => {
 
         const payload = vi.mocked(createSpy).mock.lastCall![0];
         expect(payload.store).toBe(false);
+        expect(payload).not.toHaveProperty('prompt_cache_options');
         expect(payload.input[0].content[0]).toEqual({
             type: 'input_text',
             text: 'Prompt',
