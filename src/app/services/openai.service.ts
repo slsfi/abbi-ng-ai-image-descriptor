@@ -1,11 +1,15 @@
 import { Injectable } from '@angular/core';
 import { from, Observable } from 'rxjs';
 import OpenAI from 'openai';
-import type { ResponseCreateParamsNonStreaming, ResponseInputMessageContentList } from 'openai/resources/responses/responses';
+import type {
+  Response as OpenAiResponse,
+  ResponseCreateParamsNonStreaming,
+  ResponseInputMessageContentList
+} from 'openai/resources/responses/responses';
 import type { ReasoningEffort } from 'openai/resources/shared';
 
 import { AiResult } from '../types/ai.types';
-import { OpenAiFilesApiUploadedFile } from '../types/files-api.types';
+import { FilesApiDescriptionOptions, OpenAiFilesApiUploadedFile } from '../types/files-api.types';
 import { ImageData } from '../types/image-data.types';
 import { RequestSettings } from '../types/settings.types';
 import { dataUrlToBlob } from '../utils/data-url';
@@ -81,7 +85,9 @@ export class OpenAiService {
   /**
    * Runs a single-image multimodal request using an inline base64 data URL.
    */
-  async describeImage(settings: RequestSettings, prompt: string, base64Image: string): Promise<AiResult> {
+  async describeImage(
+    settings: RequestSettings, prompt: string, base64Image: string, rawTranscriptionSection?: string
+  ): Promise<AiResult> {
     if (!this.client) {
       return { text: '', error: { code: 401, message: 'OpenAI API key not set.' } };
     }
@@ -98,7 +104,7 @@ export class OpenAiService {
           image_url: base64Image,
           detail: this.imageDetailFromSettings(settings)
         }
-      ]);
+      ], rawTranscriptionSection);
       // console.log(payload);
 
       const resp = await this.client.responses.create(payload);
@@ -165,7 +171,7 @@ export class OpenAiService {
     settings: RequestSettings,
     prompt: string,
     images: ImageData[],
-    options?: { signal?: AbortSignal }
+    options?: FilesApiDescriptionOptions
   ): Promise<AiResult> {
     const signal = options?.signal;
 
@@ -202,7 +208,7 @@ export class OpenAiService {
         });
       }
 
-      const payload = this.buildImageResponsePayload(settings, prompt, imageInputs);
+      const payload = this.buildImageResponsePayload(settings, prompt, imageInputs, options?.rawTranscriptionSection);
       const resp = await abortable(this.client.responses.create(payload), signal);
       return this.responseToAiResult(resp);
     } catch (e) {
@@ -298,7 +304,8 @@ export class OpenAiService {
   private buildImageResponsePayload(
     settings: RequestSettings,
     prompt: string,
-    imageInputs: ResponseInputMessageContentList
+    imageInputs: ResponseInputMessageContentList,
+    rawTranscriptionSection?: string
   ): ResponseCreateParamsNonStreaming {
     return {
       model: settings.model.id,
@@ -306,10 +313,10 @@ export class OpenAiService {
         type: 'message',
         role: 'user',
         content: [
-          {
-            type: 'input_text',
-            text: prompt
-          },
+          { type: 'input_text', text: prompt },
+          ...(rawTranscriptionSection !== undefined
+            ? [{ type: 'input_text' as const, text: rawTranscriptionSection }]
+            : []),
           ...imageInputs
         ],
       }],
@@ -331,7 +338,7 @@ export class OpenAiService {
     return {
       store: false,
       // Explicit mode without cache breakpoints disables prompt caching.
-      ...(settings.taskType === 'altText' ? { prompt_cache_options: { mode: 'explicit' } } : {}),
+      prompt_cache_options: { mode: 'explicit' },
       ...(reasoningEffort ? { reasoning: { effort: reasoningEffort } } : {}),
       ...(supportsTemperature && settings.temperature !== null ? { temperature: settings.temperature } : {})
     };
@@ -474,36 +481,17 @@ export class OpenAiService {
    *
    * Keeps the raw response for debugging and attaches token usage if available.
    */
-  private responseToAiResult(response?: any): AiResult {
+  private responseToAiResult(response?: OpenAiResponse): AiResult {
+    const usage = response?.usage;
+
     return {
-      text: this.resolveResponseText(response),
+      text: response?.output_text ?? '',
       usage: {
-        inputTokens: this.resolveinputTokenCount(response),
-        outputTokens: this.resolveOutputTokenCount(response)
+        inputTokens: usage?.input_tokens ?? 0,
+        outputTokens: usage?.output_tokens ?? 0
       },
       raw: response
     };
-  }
-
-  /**
-   * Extracts the response text from the SDK response.
-   */
-  private resolveResponseText(response?: any): string {
-    return response?.output_text ?? '';
-  } 
-
-  /**
-   * Extracts prompt/input token count if the model provided usage metadata.
-   */
-  private resolveinputTokenCount(response?: any): number {
-    return response?.usage?.input_tokens ?? 0;
-  }
-
-  /**
-   * Extracts output token count if the model provided usage metadata.
-   */
-  private resolveOutputTokenCount(response?: any): number {
-    return response?.usage?.output_tokens ?? 0;
   }
 
   /**

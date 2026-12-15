@@ -4,7 +4,7 @@ import { ApiError, File, GoogleGenAI } from '@google/genai';
 import type { Interactions } from '@google/genai';
 
 import { AiResult } from '../types/ai.types';
-import { GoogleFilesApiUploadedFile } from '../types/files-api.types';
+import { FilesApiDescriptionOptions, GoogleFilesApiUploadedFile } from '../types/files-api.types';
 import { ImageData } from '../types/image-data.types';
 import { RequestSettings } from '../types/settings.types';
 import { ParsedDataUrl, dataUrlToBlob, parseDataUrl } from '../utils/data-url';
@@ -80,7 +80,9 @@ export class GoogleService {
     );
   }
 
-  async describeImage(settings: RequestSettings, prompt: string, base64Image: string): Promise<AiResult> {
+  async describeImage(
+    settings: RequestSettings, prompt: string, base64Image: string, rawTranscriptionSection?: string
+  ): Promise<AiResult> {
     if (!this.client) {
       return { text: '', error: { code: 401, message: 'Google API key not set.' } };
     }
@@ -101,6 +103,9 @@ export class GoogleService {
         model: settings.model.id,
         input: [
           { type: 'text', text: prompt },
+          ...(rawTranscriptionSection !== undefined
+            ? [{ type: 'text' as const, text: rawTranscriptionSection }]
+            : []),
           {
             type: 'image',
             data: parsed.dataBase64,
@@ -183,7 +188,7 @@ export class GoogleService {
     settings: RequestSettings,
     prompt: string,
     images: ImageData[],
-    options?: { signal?: AbortSignal }
+    options?: FilesApiDescriptionOptions
   ): Promise<AiResult> {
     const signal = options?.signal;
 
@@ -202,6 +207,9 @@ export class GoogleService {
     try {
       const mediaResolution = settings.model.parameters?.mediaResolution;
       const input: Interactions.Content[] = [{ type: 'text', text: prompt }];
+      if (options?.rawTranscriptionSection !== undefined) {
+        input.push({ type: 'text', text: options.rawTranscriptionSection });
+      }
 
       // Upload/ensure uploaded in order, keeping the prompt before all images.
       for (let i = 0; i < images.length; i++) {
@@ -471,10 +479,11 @@ export class GoogleService {
   /** Builds shared request options for image and text requests. */
   private buildInteractionsRequestOptions(
     settings: RequestSettings
-  ): Pick<Interactions.CreateModelInteractionParamsNonStreaming, 'generation_config' | 'store'> {
+  ): Pick<Interactions.CreateModelInteractionParamsNonStreaming, 'cache_control' | 'generation_config' | 'store'> {
     return {
       generation_config: this.buildInteractionsGenerationConfig(settings),
-      store: false
+      store: false,
+      ...(settings.model.parameters?.disablePromptCacheWrites ? { cache_control: { mode: 'off' } } : {})
     };
   }
 

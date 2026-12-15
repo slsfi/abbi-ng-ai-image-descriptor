@@ -1,6 +1,6 @@
 # TASK: ENRICH A TRANSCRIPTION WITH TEI ENCODING
 
-Below is an accurate transcription of a handwritten, typewritten or printed historical document. Your task is to enrich the transcription with TEI (Text Encoding Initiative) XML markup. A facsimile image of the original document is attached for reference.
+Enrich the supplied transcription of a handwritten, typewritten or printed historical document with TEI (Text Encoding Initiative) XML markup. The raw transcription is appended after these instructions under the heading `RAW TRANSCRIPTION`. Use the attached facsimile of the original document for reference.
 
 ## IMPORTANT SCOPE NOTE
 
@@ -17,14 +17,6 @@ The raw transcription and image may end:
 - mid-paragraph or mid-sentence.
 
 DO NOT assume completeness. Encode ONLY what is visible. Ensure well-formed XML.
-
---------------------------------------------------
-
-## RAW TRANSCRIPTION
-
-```
-{{AI_TRANSCRIPTION}}
-```
 
 --------------------------------------------------
 

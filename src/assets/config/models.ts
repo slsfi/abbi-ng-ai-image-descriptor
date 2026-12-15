@@ -18,6 +18,7 @@ export type ModelId = 'gpt-6.1-terra' | 'gpt-6.2-sol' | 'gemini-3.8-flash' | 'ge
 //                           defaults to 768 if undefined
 //     imageDetail = (optional, OpenAI only)
 //     mediaResolution = (optional, Google Gemini only)
+//     disablePromptCacheWrites = (optional, Google Gemini only) opts out of new cache writes
 //     reasoningEffort = (optional, required for OpenAI reasoning models)
 //                       reasoning effort constraint for reasoning
 //                       models, supported values are `none`, `minimal`,
@@ -119,6 +120,7 @@ export const MODELS: Model[] = [
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-hydrogen',
     parameters: {
+      disablePromptCacheWrites: true,
       thinkingLevel: 'high',
       thinkingLevels: ['low', 'medium', 'high', 'xhigh'],
       maxImageShortsidePx: null,
@@ -137,6 +139,7 @@ export const MODELS: Model[] = [
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-neon',
     parameters: {
+      disablePromptCacheWrites: true,
       thinkingLevel: 'high',
       thinkingLevels: ['low', 'medium', 'high', 'xhigh'],
       maxImageShortsidePx: null,
@@ -155,6 +158,7 @@ export const MODELS: Model[] = [
     supportedTaskTypes: ['altText', 'transcription', 'transcriptionBatchTei'],
     url: 'https://aistudio.google.com/docs/models/gemini-4-carbon',
     parameters: {
+      disablePromptCacheWrites: true,
       thinkingLevel: 'medium',
       thinkingLevels: ['low', 'medium', 'high'],
       maxImageShortsidePx: null,

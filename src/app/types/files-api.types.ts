@@ -1,3 +1,8 @@
+export type FilesApiDescriptionOptions = {
+  signal?: AbortSignal;
+  rawTranscriptionSection?: string;
+};
+
 export type GoogleFilesApiUploadedFile = {
   name: string;
   uri: string;

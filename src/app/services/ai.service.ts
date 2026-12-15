@@ -5,6 +5,7 @@ import { GoogleService } from './google.service';
 import { OpenAiService } from './openai.service';
 import { SettingsService } from './settings.service';
 import { AiResult } from '../types/ai.types';
+import { FilesApiDescriptionOptions } from '../types/files-api.types';
 import { ImageData } from '../types/image-data.types';
 import { RequestSettings } from '../types/settings.types';
 
@@ -39,11 +40,13 @@ export class AiService {
     return of(false);
   }
 
-  describeImage(settings: RequestSettings, prompt: string, base64Image: string): Promise<AiResult> {
+  describeImage(
+    settings: RequestSettings, prompt: string, base64Image: string, rawTranscriptionSection?: string
+  ): Promise<AiResult> {
     if (settings.model.provider === 'OpenAI') {
-      return this.openAi.describeImage(settings, prompt, base64Image);
+      return this.openAi.describeImage(settings, prompt, base64Image, rawTranscriptionSection);
     } else if (settings.model.provider === 'Google') {
-      return this.google.describeImage(settings, prompt, base64Image);
+      return this.google.describeImage(settings, prompt, base64Image, rawTranscriptionSection);
     }
     return Promise.resolve({ text: '', error: { code: 400, message: `Unsupported provider: ${settings.model.provider}` } });
   }
@@ -60,14 +63,13 @@ export class AiService {
   /**
    * Executes a Files API based multi-image request.
    *
-   * @param options Optional request options (currently: AbortSignal).
-   *                When aborted, the provider call should reject/short-circuit.
+   * @param options Abort signal and optional raw transcription for the TEI pass.
    */
   describeImagesFilesApi(
     settings: RequestSettings,
     prompt: string,
     images: ImageData[],
-    options?: { signal?: AbortSignal }
+    options?: FilesApiDescriptionOptions
   ): Promise<AiResult> {
     if (settings.model.provider === 'Google') {
       return this.google.describeImagesWithFilesApi(settings, prompt, images, options);

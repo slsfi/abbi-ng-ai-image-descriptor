@@ -680,11 +680,15 @@ describe('GenerateDescriptionsComponent', () => {
     const run = component.generateAll();
     expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(1);
     expect(ai.describeImagesFilesApi.mock.calls[0][2][0]).toBe(first);
+    expect(ai.describeImagesFilesApi.mock.calls[0][3]?.rawTranscriptionSection).toBeUndefined();
 
     transcription.resolve({ text: 'First transcription', usage: { inputTokens: 1, outputTokens: 2 } });
     await vi.waitFor(() => expect(ai.describeImagesFilesApi).toHaveBeenCalledTimes(2));
-    expect(ai.describeImagesFilesApi.mock.calls[1][1]).toContain('First transcription');
-    expect(ai.describeImagesFilesApi.mock.calls[1][2][0]).toBe(first);
+    const [, instructions, images, options] = ai.describeImagesFilesApi.mock.calls[1];
+    expect(instructions).toContain('## FINAL CHECK');
+    expect(instructions).not.toContain('First transcription');
+    expect(images[0]).toBe(first);
+    expect(options?.rawTranscriptionSection).toBe('## RAW TRANSCRIPTION\n\n```\nFirst transcription\n```');
 
     encoding.resolve({ text: '<body><p>First TEI result</p></body>', usage: { inputTokens: 3, outputTokens: 4 } });
     await vi.waitFor(() => expect(ai.deleteUploadedFile).toHaveBeenCalledExactlyOnceWith(first));
@@ -694,7 +698,28 @@ describe('GenerateDescriptionsComponent', () => {
     cleanup.resolve();
     await run;
     expect(ai.describeImagesFilesApi.mock.calls.slice(2).map(call => call[2][0])).toEqual([second, second]);
+    expect(ai.describeImagesFilesApi.mock.calls[3][1]).toBe(instructions);
+    expect(ai.describeImagesFilesApi.mock.calls[3][3]?.rawTranscriptionSection).toContain('Second transcription');
     expect(second.descriptions[0].description).toBe('<p>Second TEI result</p>');
+  });
+
+  it.each(['gpt-6.1-terra', 'gemini-4-neon'] as const)('uses the shared TEI instructions and raw transcription section for %s', async model => {
+    const target = image();
+    await showImages(target);
+    await enableTei();
+    settings.updateSelectedModelId(model);
+    await fixture.whenStable();
+    ai.describeImagesFilesApi.mockResolvedValueOnce({ text: 'Page transcription with $&' })
+      .mockResolvedValueOnce({ text: '<body><p>TEI result</p></body>' });
+
+    await component.generate(target);
+
+    const [encodingSettings, instructions, [page], options] = ai.describeImagesFilesApi.mock.calls[1];
+    expect(encodingSettings.model.id).toBe(model);
+    expect(instructions).toBe(settings.selectedTaskConfig().helpers?.teiEncodePrompt);
+    expect(instructions).toContain('The raw transcription is appended after these instructions');
+    expect(page).toBe(target);
+    expect(options?.rawTranscriptionSection).toBe('## RAW TRANSCRIPTION\n\n```\nPage transcription with $&\n```');
   });
 
   it.each([
