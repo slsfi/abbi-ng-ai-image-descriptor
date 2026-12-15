@@ -15,9 +15,27 @@ The app is built on [Angular][angular] and uses [Angular Material][material] web
   <a href="https://github.com/angular/angular"><img alt="Angular version badge" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Fslsfi%2Fabbi-ng-ai-image-descriptor%2Fmain%2Fpackage-lock.json&query=%24%5B'packages'%5D%5B'node_modules%2F%40angular%2Fcore'%5D%5B'version'%5D&prefix=v&logo=angular&logoColor=%23fff&label=Angular%20Core&color=%23dd0031"></a>
 </p>
 
-Author: Sebastian Köhler (2024)
+Author: Sebastian Köhler (2024–)
 
 <hr>
+
+## Try aBBi locally with Docker
+
+With [Docker][docker] installed and running, you can try the latest release without cloning the repository or installing Node.js. Run this command in a terminal:
+
+```sh
+docker run --rm --pull=always --platform linux/amd64 -p 127.0.0.1:8082:80 ghcr.io/slsfi/abbi-ng-ai-image-descriptor:latest
+```
+
+1. Open [http://127.0.0.1:8082/](http://127.0.0.1:8082/) in your browser.
+2. Choose a task and model, then select **Next**.
+3. Enter the provider’s API key in **Add API key**, add an image and generate your first result.
+
+Docker serves the app locally. Your browser sends images and prompts directly to the selected AI provider, so generation requires an internet connection.
+
+Press **Ctrl+C** in the terminal to stop and remove the container.
+
+To run a specific release in the background, see [Docker Compose](#deploy-with-docker-compose). To work on the source code, see [Development notes](#development-notes).
 
 ## Screenshots of the app
 
@@ -39,63 +57,45 @@ Images in the screenshot: Zacharias Topelius Skrifter, SLS.
 
 [Learn about the latest improvements][changelog].
 
-## Development Setup
+## Deploy with Docker Compose
 
-### Prerequisites
+Download [`compose.yaml`][compose.yaml] into its own folder and run the following command from that folder:
 
-1. Install [Node.js][node.js] which includes [npm][npm]. The app requires Node `^24.15.0` and npm `>=11.16.0`; Docker and CI are configured to use Node `24`. Check both versions with:
-
-```
-node --version
-npm --version
-```
-
-2. Install the [Angular CLI][angular_cli] globally:
-
-```
-npm install -g @angular/cli
-```
-
-3. [Clone][clone_repository] the repository locally and `cd` into the folder. On Windows you can use [GitHub Desktop][github_desktop] or [Git Bash][git_bash] (see [tutorial on Git Bash][git_bash_tutorial]).
-
-4. Install dependencies:
-
-```
-npm install
-```
-
-### Run local development server
-
-To build and serve the application on a development server, run:
-
-```
-npm start
-```
-
-Open your browser on http://localhost:4200/. The app will automatically rebuild and reload if you change any of the source files.
-
-See [Development notes][development] for architecture and testing guidance.
-
-## Building and deployment
-
-On each commit in the `main` branch a Docker image with the tag `main` is automatically built using GitHub Actions and stored in the [GitHub Container Registry][abbi_ghcr].
-
-On each release a Docker image with the chosen release tag and the tag `latest` is automatically built using GitHub Actions and also stored in the [GitHub Container Registry][abbi_ghcr].
-
-To deploy the latest image, you can clone the repository or just [`compose.yaml`][compose.yaml] and run:
-
-```
+```sh
 docker compose up -d
 ```
 
-## Keeping the app up-to-date
+Open [http://localhost:8082/](http://localhost:8082/). To stop and remove the container, run `docker compose down` from the same folder.
 
-### Dependencies
+The Compose file pins a specific release. To upgrade, change the tag on the `image` line to the desired release and run `docker compose up -d` again.
+
+GitHub Actions publishes images to the [GitHub Container Registry][abbi_ghcr]. Each release gets its version tag and `latest`. Each push to the `main` branch updates the `main` image.
+
+## Development notes
+
+### Run from source
+
+Install [Node.js][node.js] `^24.15.0` and [npm][npm] `>=11.16.0`. Check your versions with `node --version` and `npm --version`. The project includes the Angular CLI as a development dependency.
+
+[Clone the repository][clone_repository], install the dependencies from the lockfile and start the development server:
+
+```sh
+git clone https://github.com/slsfi/abbi-ng-ai-image-descriptor.git
+cd abbi-ng-ai-image-descriptor
+npm ci
+npm start
+```
+
+Open [http://localhost:4200/](http://localhost:4200/). The app automatically rebuilds and reloads when you edit the source files. Press **Ctrl+C** to stop the server.
+
+See [docs/DEVELOPMENT.md][development] for architecture and testing guidance.
+
+### Update dependencies
 
 Most of the dependencies are part of the Angular framework (`@angular/`). These should be updated with the command:
 
 ```
-ng update @angular/cli @angular/core @angular/cdk @angular/material
+npm run ng -- update @angular/cli @angular/core @angular/cdk @angular/material
 ```
 
 When updating to a new major version of Angular, check the update guide: <https://angular.dev/update-guide>.
@@ -138,31 +138,25 @@ npm run build
 
 `npm ci` removes the existing `node_modules` directory automatically. Commit the reviewed `package-lock.json` changes and, when approvals changed, the corresponding `package.json` changes. Deleting and regenerating the lockfile should only be necessary when repairing a broken dependency tree.
 
-### Node.js and nginx Docker images
+### Update the Node.js and nginx Docker images
 
 [Node.js][node.js] and [nginx][nginx] Docker images are used in the build process. To update these, change the default tags specified in [`Dockerfile`][dockerfile]. The [`docker-build-and-push.yml`][docker_build] workflow uses these defaults, keeping local and CI builds aligned.
 
-### Modifying available AI-models, languages and prompt types
+### Configure AI models, languages and prompts
 
-The available AI-models are defined in [`src/assets/config/models.ts`][models.ts]. Currently, OpenAI and Google (Gemini) models are supported.
+[`src/assets/config/models.ts`][models.ts] defines the available OpenAI and Google Gemini models.
 
-The prompts for the various tasks supported by the app are defined in separate plain text files in [`src/assets/prompts/`][prompts-folder]. The prompts are imported by [`src/assets/config/prompts.ts`][prompts.ts] In the prompts, there are some hard-coded strings like `{{FILENAME}}` and `{{DESC_LENGTH}}` which are replaced by UI settings on runtime.
-
-
+[`src/assets/config/prompts.ts`][prompts.ts] defines the tasks and language variants and imports the prompt text from [`src/assets/prompts/`][prompts-folder]. At runtime, the app fills in placeholders such as `{{FILENAME}}` and `{{DESC_LENGTH}}` using the image filename and the selected settings.
 
 [abbi_ghcr]: https://github.com/slsfi/abbi-ng-ai-image-descriptor/pkgs/container/abbi-ng-ai-image-descriptor
 [angular]: https://angular.dev/
-[angular_cli]: https://angular.dev/cli
-[angular_version_compatibility]: https://angular.dev/reference/versions
 [changelog]: CHANGELOG.md
 [clone_repository]: https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository
 [compose.yaml]: compose.yaml
 [development]: docs/DEVELOPMENT.md
+[docker]: https://docs.docker.com/get-started/get-docker/
 [docker_build]: .github/workflows/docker-build-and-push.yml
 [dockerfile]: Dockerfile
-[git_bash]: https://gitforwindows.org/
-[git_bash_tutorial]: https://www.atlassian.com/git/tutorials/git-bash
-[github_desktop]: https://desktop.github.com/
 [material]: https://material.angular.io/
 [models.ts]: src/assets/config/models.ts
 [nginx]: https://nginx.org/
