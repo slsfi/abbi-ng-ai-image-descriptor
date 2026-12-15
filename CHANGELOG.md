@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Changed
+
+- Disable OpenAI prompt caching for alt text generation and translation.
+
 ### Fixed
 
 - Show the Google Files API error message in the snackbar when an image upload fails before transcription, including billing details when prepaid credits run out.
