@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Opt out of prompt cache writes for Gemini 4 through per-model settings.
 - Restructure the single-page TEI prompt layout to send the shared instructions first, followed by the raw transcription and page image.
 - Deps: update `@google/genai` to 3.9.0.
+- Deps (dev): update `jsdom` to 31.3.0.
 
 ### Fixed
 

@@ -28,6 +28,14 @@ describe('EditDescriptionDialogComponent', () => {
     expect(img.style.transform).toBe(style.transform);
   }
 
+  function dragImage(viewport: HTMLElement, clientX: number, clientY: number): void {
+    // jsdom recognizes pointer ID 1 as its mouse for pointer capture.
+    const pointer = { bubbles: true, pointerId: 1, pointerType: 'mouse', isPrimary: true };
+    viewport.dispatchEvent(new PointerEvent('pointerdown', { ...pointer, buttons: 1 }));
+    viewport.dispatchEvent(new PointerEvent('pointermove', { ...pointer, button: -1, buttons: 1, clientX, clientY }));
+    viewport.dispatchEvent(new PointerEvent('pointerup', { ...pointer, clientX, clientY }));
+  }
+
   beforeEach(async () => {
     close = vi.fn();
     image = {
@@ -108,9 +116,7 @@ describe('EditDescriptionDialogComponent', () => {
     expect(viewport.classList.contains('zoomed')).toBe(true);
     expect(reset.disabled).toBe(false);
 
-    viewport.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
-    viewport.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 10, clientY: 5 }));
-    viewport.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    dragImage(viewport, 10, 5);
     await fixture.whenStable();
     expectTransform(img, 'translate(10px, 5px) scale(1.1) rotate(0deg)');
 
@@ -162,9 +168,7 @@ describe('EditDescriptionDialogComponent', () => {
     rotate.click();
     zoomIn.click();
     await fixture.whenStable();
-    viewport.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
-    viewport.dispatchEvent(new MouseEvent('pointermove', { bubbles: true, clientX: 10, clientY: 8 }));
-    viewport.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }));
+    dragImage(viewport, 10, 8);
     await fixture.whenStable();
     expectTransform(img, 'translate(0px, 8px) scale(1.1) rotate(90deg)');
 
