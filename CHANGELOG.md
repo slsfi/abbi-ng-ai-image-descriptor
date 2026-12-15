@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 - Disable prompt cache reads and writes for all OpenAI requests, including transcription and TEI encoding.
 - Opt out of prompt cache writes for Gemini 4 through per-model settings.
 - Restructure the single-page TEI prompt layout to send the shared instructions first, followed by the raw transcription and page image.
+- Deps: update `@angular/core`, `@angular/cdk`, and `@angular/material` to 22.3.3, and `@angular/cli` to 22.3.1.
 - Deps: update `@google/genai` to 3.9.0.
 - Deps: update `fflate` to 0.8.4.
 - Deps: update `openai` to 7.74.1.
