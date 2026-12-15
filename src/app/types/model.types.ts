@@ -64,6 +64,8 @@ export interface ModelParameters {
   maxImageShortsidePx?: number | null;
   imageDetail?: OpenAiImageDetail;
   mediaResolution?: string;
+  /** Opts out of new prompt cache writes on Google requests. */
+  disablePromptCacheWrites?: boolean;
   reasoningEffort?: OpenAiReasoningEffort;
   reasoningEfforts?: OpenAiReasoningEffort[];
   supportsTemperatureSampling?: boolean;

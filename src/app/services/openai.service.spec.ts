@@ -175,11 +175,14 @@ describe('OpenAiService', () => {
             },
         } as any;
 
-        await service.describeImage(createSettings({ reasoningEffort: 'none' }), 'Prompt', 'data:image/png;base64,AAAA');
+        const settings = createSettings({ taskType: 'transcription', reasoningEffort: 'none' });
+        await service.describeImage(settings, 'Prompt', 'data:image/png;base64,AAAA');
 
         const payload = vi.mocked(createSpy).mock.lastCall![0];
         expect(payload.store).toBe(false);
         expect(payload.temperature).toBe(0.7);
+        expect(payload.prompt_cache_options).toEqual({ mode: 'explicit' });
+        expect(payload.input[0].content[0]).toEqual({ type: 'input_text', text: 'Prompt' });
         expect(payload).not.toHaveProperty('max_output_tokens');
     });
 
@@ -267,7 +270,7 @@ describe('OpenAiService', () => {
         expect(payload.input[0].content[1].detail).toBe('low');
     });
 
-    it('builds a multi-image payload for inline batch requests', async () => {
+    it('builds an inline transcription payload with explicit cache mode and no breakpoints', async () => {
         const service = new OpenAiService();
         const createSpy = vi.fn().mockResolvedValue({
             output_text: 'ok',
@@ -284,14 +287,12 @@ describe('OpenAiService', () => {
 
         const payload = vi.mocked(createSpy).mock.lastCall![0];
         expect(payload.store).toBe(false);
-        expect(payload).not.toHaveProperty('prompt_cache_options');
-        expect(payload.input[0].content[0]).toEqual({
-            type: 'input_text',
-            text: 'Prompt',
-        });
-        expect(payload.input[0].content[1].type).toBe('input_image');
-        expect(payload.input[0].content[1].image_url).toBe('data:image/png;base64,AAAA');
-        expect(payload.input[0].content[2].image_url).toBe('data:image/png;base64,BBBB');
+        expect(payload.prompt_cache_options).toEqual({ mode: 'explicit' });
+        expect(payload.input[0].content).toEqual([
+            { type: 'input_text', text: 'Prompt' },
+            { type: 'input_image', image_url: 'data:image/png;base64,AAAA', detail: 'high' },
+            { type: 'input_image', image_url: 'data:image/png;base64,BBBB', detail: 'high' },
+        ]);
     });
 
     it('uploads OpenAI Files API images with a 48 hour expiry and sends file ids to the model', async () => {
@@ -299,7 +300,7 @@ describe('OpenAiService', () => {
         const uploadSpy = vi.fn().mockResolvedValue({ id: 'file-123' });
         const createSpy = vi.fn().mockResolvedValue({
             output_text: 'ok',
-            usage: { input_tokens: 2, output_tokens: 1 },
+            usage: { input_tokens: 12000, output_tokens: 1000 },
         });
 
         (service as any).client = {
@@ -312,7 +313,9 @@ describe('OpenAiService', () => {
         } as any;
 
         const image = createImage();
-        await service.describeImagesWithFilesApi(createSettings({ taskType: 'transcriptionBatchTei' }), 'Prompt', [image]);
+        const result = await service.describeImagesWithFilesApi(
+            createSettings({ taskType: 'transcriptionBatchTei' }), 'Prompt', [image]
+        );
 
         const uploadPayload = vi.mocked(uploadSpy).mock.lastCall![0];
         expect(uploadPayload).not.toHaveProperty('store');
@@ -324,10 +327,14 @@ describe('OpenAiService', () => {
 
         const responsePayload = vi.mocked(createSpy).mock.lastCall![0];
         expect(responsePayload.store).toBe(false);
-        expect(responsePayload.input[0].content[1]).toEqual({
-            type: 'input_image',
-            file_id: 'file-123',
-            detail: 'high',
+        expect(responsePayload.prompt_cache_options).toEqual({ mode: 'explicit' });
+        expect(responsePayload.input[0].content).toEqual([
+            { type: 'input_text', text: 'Prompt' },
+            { type: 'input_image', file_id: 'file-123', detail: 'high' },
+        ]);
+        expect(result.usage).toEqual({
+            inputTokens: 12000,
+            outputTokens: 1000,
         });
 
         expect(image.filesApiProvider).toBe('OpenAI');
@@ -336,7 +343,7 @@ describe('OpenAiService', () => {
         expect(image.mimeType).toBe('image/png');
     });
 
-    it('reuses a cached OpenAI file upload when the file still exists', async () => {
+    it('reuses the OpenAI file upload with zero cache breakpoints in both single-page passes', async () => {
         const service = new OpenAiService();
         const retrieveSpy = vi.fn().mockResolvedValue({ id: 'file-existing' });
         const uploadSpy = vi.fn();
@@ -361,13 +368,28 @@ describe('OpenAiService', () => {
             mimeType: 'image/png',
         });
 
-        await service.describeImagesWithFilesApi(createSettings({ taskType: 'transcriptionBatchTei' }), 'Prompt', [image]);
+        const settings = createSettings({ taskType: 'transcription', teiEncode: true });
+        const rawTranscriptionSection = '## RAW TRANSCRIPTION\n\n```\nPage transcription\n```';
+        await service.describeImagesWithFilesApi(settings, 'Transcribe the page.', [image]);
+        await service.describeImagesWithFilesApi(settings, 'Encode the transcription as TEI.', [image], {
+            rawTranscriptionSection,
+        });
 
         expect(retrieveSpy).toHaveBeenCalledWith('file-existing');
         expect(uploadSpy).not.toHaveBeenCalled();
 
-        const responsePayload = vi.mocked(createSpy).mock.lastCall![0];
-        expect(responsePayload.input[0].content[1].file_id).toBe('file-existing');
+        const [[transcriptionPayload], [encodingPayload]] = createSpy.mock.calls;
+        expect(transcriptionPayload.prompt_cache_options).toEqual({ mode: 'explicit' });
+        expect(transcriptionPayload.input[0].content).toEqual([
+            { type: 'input_text', text: 'Transcribe the page.' },
+            { type: 'input_image', file_id: 'file-existing', detail: 'high' },
+        ]);
+        expect(encodingPayload.prompt_cache_options).toEqual({ mode: 'explicit' });
+        expect(encodingPayload.input[0].content).toEqual([
+            { type: 'input_text', text: 'Encode the transcription as TEI.' },
+            { type: 'input_text', text: rawTranscriptionSection },
+            { type: 'input_image', file_id: 'file-existing', detail: 'high' },
+        ]);
     });
 
     it('deletes a cached OpenAI upload and clears the image cache fields', async () => {

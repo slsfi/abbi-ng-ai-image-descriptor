@@ -356,9 +356,13 @@ export class GenerateDescriptionsComponent implements OnInit {
     signal?: AbortSignal
   ): Promise<GenerationOutcome> {
     const useFilesApi = !!settings.model.supportsFilesApi;
-    const runPass = (prompt: string) => useFilesApi
-      ? this.runAiTask(settings, () => this.aiService.describeImagesFilesApi(settings, prompt, [imageObj], { signal }), signal)
-      : this.runAiTask(settings, () => this.aiService.describeImage(settings, prompt, imageObj.base64Image));
+    const runPass = (prompt: string, rawTranscriptionSection?: string) => useFilesApi
+      ? this.runAiTask(settings, () => this.aiService.describeImagesFilesApi(
+        settings, prompt, [imageObj], { signal, rawTranscriptionSection }
+      ), signal)
+      : this.runAiTask(settings, () => this.aiService.describeImage(
+        settings, prompt, imageObj.base64Image, rawTranscriptionSection
+      ));
 
     this.setImageGenerating(imageObj, true);
     try {
@@ -368,7 +372,8 @@ export class GenerateDescriptionsComponent implements OnInit {
 
       this.teiEncoding.update(images => new Set(images).add(imageObj));
       const transcriptionText = this.exportService.normaliseCharacters(transcription.text, false, settings);
-      const encoding = await runPass(this.getTeiEncodePromptForTranscription(teiTemplate, transcriptionText));
+      const rawTranscriptionSection = `## RAW TRANSCRIPTION\n\n\`\`\`\n${transcriptionText}\n\`\`\``;
+      const encoding = await runPass(teiTemplate, rawTranscriptionSection);
       if (!encoding) return signal?.aborted ? 'cancelled' : 'error';
 
       const usage = {
@@ -835,13 +840,6 @@ export class GenerateDescriptionsComponent implements OnInit {
   private getTeiEncodePromptTemplate(): string {
     const taskConfig = this.settings.selectedTaskConfig();
     return taskConfig.helpers?.teiEncodePrompt ?? '';
-  }
-
-  private getTeiEncodePromptForTranscription(promptTemplate: string, transcription: string): string {
-    return promptTemplate.replaceAll(
-      '{{AI_TRANSCRIPTION}}',
-      transcription
-    );
   }
 
   private setGlobalGenerating(isGenerating: boolean) {

@@ -10,12 +10,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ### Changed
 
-- Disable OpenAI prompt caching for alt text generation and translation.
+- Disable prompt cache reads and writes for all OpenAI requests, including transcription and TEI encoding.
+- Opt out of prompt cache writes for Gemini 4 through per-model settings.
+- Restructure the single-page TEI prompt layout to send the shared instructions first, followed by the raw transcription and page image.
+- Deps: update `@google/genai` to 3.9.0.
 
 ### Fixed
 
-- Use prompt token counts to select the output pricing tier in the API cost estimate.
 - Show the Google Files API error message in the snackbar when an image upload fails before transcription, including billing details when prepaid credits run out.
+- Use prompt token counts to select the output pricing tier in the API cost estimate.
 
 ### Removed
 

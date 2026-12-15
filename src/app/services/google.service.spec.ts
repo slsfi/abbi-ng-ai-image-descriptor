@@ -1,3 +1,4 @@
+import { MODELS } from '../../assets/config/models';
 import { GoogleService } from './google.service';
 import { ApiError } from '@google/genai';
 import type { Interactions } from '@google/genai';
@@ -289,6 +290,29 @@ describe('GoogleService', () => {
     });
   });
 
+  it.each(['inline', 'uploaded'] as const)('sends the raw TEI transcription between the instructions and %s image', async transport => {
+    const { service, createSpy, files } = mockInteraction();
+    const settings = createSettings({ taskType: 'transcription', teiEncode: true });
+    const image = createImage();
+    const instructions = 'Encode the transcription supplied after these instructions as TEI.';
+    const rawTranscriptionSection = '## RAW TRANSCRIPTION\n\n```\nPage transcription\n```';
+    files.upload.mockResolvedValue({ name: 'files/1', uri: 'https://example.com/1', mimeType: 'image/png' });
+
+    if (transport === 'inline') {
+      await service.describeImage(settings, instructions, image.base64Image, rawTranscriptionSection);
+    } else {
+      await service.describeImagesWithFilesApi(settings, instructions, [image], { rawTranscriptionSection });
+    }
+
+    expect(createSpy.mock.lastCall![0].input).toEqual([
+      { type: 'text', text: instructions },
+      { type: 'text', text: rawTranscriptionSection },
+      transport === 'inline'
+        ? { type: 'image', data: 'AAAA', mime_type: 'image/png' }
+        : { type: 'image', uri: 'https://example.com/1', mime_type: 'image/png' },
+    ]);
+  });
+
   it('omits an output cap and unset resolution for inline transcription batches', async () => {
     const { service, createSpy } = mockInteraction();
 
@@ -331,6 +355,34 @@ describe('GoogleService', () => {
       usage: { inputTokens: 3, outputTokens: 6 },
       raw: interaction,
     });
+  });
+
+  it.each([
+    { disablePromptCacheWrites: true, expected: { mode: 'off' } },
+    { disablePromptCacheWrites: false, expected: undefined },
+  ])('serializes the configured cache write policy ($disablePromptCacheWrites)', async ({ disablePromptCacheWrites, expected }) => {
+    const fetchMock = vi.fn(async (_request: Request) => Response.json({
+      id: 'test-interaction', status: 'completed', output_text: 'ok',
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const service = new GoogleService();
+      service.updateClient('test-api-key');
+      const settings = createSettings({
+        model: { ...createSettings().model, id: 'gemini-4-neon', parameters: { disablePromptCacheWrites } },
+      });
+
+      const result = await service.responsesTextTask(settings, 'Prompt');
+
+      expect(result.text).toBe('ok');
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const [request] = fetchMock.mock.calls[0];
+      const payload = await request.json();
+      expect(payload.model).toBe('gemini-4-neon');
+      expect(payload.cache_control).toEqual(expected);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it.each(['high', undefined] as const)('resolves the text task model thinking default: %s', async thinkingLevel => {
@@ -407,6 +459,33 @@ describe('GoogleService', () => {
       vi.clearAllTimers();
       vi.useRealTimers();
       vi.restoreAllMocks();
+    });
+
+    it.each([
+      { modelId: 'gemini-4-hydrogen', optOut: true },
+      { modelId: 'gemini-4-neon', optOut: true },
+      { modelId: 'gemini-4-carbon', optOut: true },
+      { modelId: 'gemini-3.8-flash', optOut: false },
+      { modelId: 'gemini-3.1-pro-preview', optOut: false },
+    ] as const)('applies the cache write policy for $modelId on every request path', async ({ modelId, optOut }) => {
+      const { service, createSpy, files } = mockInteraction();
+      const settings = createSettings({ model: MODELS.find(model => model.id === modelId)! });
+      const image = createImage();
+      files.upload.mockResolvedValue({ name: 'files/1', uri: 'https://example.com/1', mimeType: 'image/png' });
+
+      await service.describeImage(settings, 'Prompt', image.base64Image);
+      await service.describeImages(settings, 'Prompt', [image.base64Image]);
+      await service.describeImagesWithFilesApi(settings, 'Prompt', [image]);
+      await service.responsesTextTask(settings, 'Prompt');
+
+      expect(createSpy).toHaveBeenCalledTimes(4);
+      for (const [payload] of createSpy.mock.calls) {
+        if (optOut) {
+          expect(payload.cache_control).toEqual({ mode: 'off' });
+        } else {
+          expect(payload).not.toHaveProperty('cache_control');
+        }
+      }
     });
 
     it('uploads images and sends text before their URIs with per-image resolution', async () => {
