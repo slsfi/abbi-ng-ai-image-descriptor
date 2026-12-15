@@ -12,6 +12,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 - Show the Google Files API error message in the snackbar when an image upload fails before transcription, including billing details when prepaid credits run out.
 
+### Removed
+
+- The `gemini-4-argon` model since it has been deprecated by Google. `gemini-4-neon` replaces it as the default model for transcription tasks.
+
 
 
 ## [4.8.0] – 2026-11-30
