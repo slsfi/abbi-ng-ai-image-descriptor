@@ -36,7 +36,7 @@
     "@angular/platform-browser": "^22.3.3",
     "@angular/router": "^22.3.3",
     "@google/genai": "^3.9.0",
-    "docx": "^9.16.2",
+    "docx": "^9.18.0",
     "fflate": "^0.8.4",
     "openai": "^7.74.1",
     "prismjs": "^1.30.0",
